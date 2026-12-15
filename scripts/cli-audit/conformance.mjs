@@ -211,6 +211,16 @@ const COMMANDS = {
         typo: [["status", TBPN, "--jsn"], "--json"],
         ids: ["status", "TBPN"],
     },
+    feedback: {
+        ok: ["feedback", "Need YouTube comments search", "--category", "missing"],
+        bad: [
+            ["feedback"],
+            ["feedback", "x"],
+            ["feedback", "Missing show", "--category", "feature"],
+            ["feedback", "Missing show", "--mcp-call-id", "bad_id"],
+        ],
+        typo: [["feedback", "Missing show", "--catgory", "missing"], "--category"],
+    },
 };
 
 const CHECKS = {
@@ -432,7 +442,7 @@ g.follow_alias = {
     rule: "follow is an alias of trackers create, listed under Aliases; it adds the name to the monitor and --type org sends organization",
 };
 
-const RESERVED = ["feedback", "keys"];
+const RESERVED = ["keys"];
 const reservedRuns = [];
 for (const name of RESERVED) reservedRuns.push(await run([name, "list"]));
 g.reserved_commands = {

@@ -1,6 +1,6 @@
 ---
 name: compare-shows
-description: "Use Arcmira to compare two YouTube channels or podcasts on YouTube: size, latest episode, topics, overlap and shared sponsors. For rival research."
+description: "Compare two YouTube channels or podcasts with Arcmira ('compare [show A] vs [show B]', 'shared sponsors', 'audience/topic overlap'). Queries indexed episodes, topics, guests, and spoken sponsors."
 ---
 
 # Compare two shows
@@ -83,4 +83,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

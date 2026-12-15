@@ -6,6 +6,7 @@
     "moduleResolution": "node16",
     "esModuleInterop": true,
     "skipLibCheck": true,
+    "removeComments": true,
     "outDir": "dist/cli",
     "rootDir": "cli",
     "types": ["node"]

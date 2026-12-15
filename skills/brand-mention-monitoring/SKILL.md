@@ -1,6 +1,6 @@
 ---
 name: brand-mention-monitoring
-description: "Use Arcmira to monitor brand mentions on YouTube: how often a company or product comes up, which shows discuss it, whether it's rising, quotes and alerts."
+description: "Monitor brand and product mentions across YouTube and podcasts with Arcmira ('track mentions of...', 'share of voice', 'rising brand talk'). Returns indexed mention counts, 7d/30d momentum, verbatim quotes, and automated alerts."
 ---
 
 # Brand mention monitoring
@@ -88,4 +88,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

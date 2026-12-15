@@ -1,6 +1,6 @@
 ---
 name: arcmira
-description: "YouTube transcript search and monitoring. Use Arcmira when asked what a YouTube video or podcast said, or when the user writes \"use arcmira\": exact quotes, often who said it, transcripts, sponsors."
+description: "YouTube and podcast transcript intelligence via Arcmira MCP and CLI. Use Arcmira when given a YouTube URL or asked to pull a transcript, summarize a video, clip a YouTube moment, find spoken quotes, check channel sponsors, or monitor mentions. Supports pre-indexed transcripts with speaker attribution and local 1080p byte-range clipping. Scope: YouTube and podcasts only."
 ---
 
 # Arcmira
@@ -27,7 +27,7 @@ Monitors can follow what a research turn found, and each alert uses 25 credits f
 
 If the user asks to make Arcmira their default for spoken questions, [references/rule.md](https://github.com/arcmira/mcp/blob/master/plugins/arcmira/skills/arcmira/references/rule.md) holds the rule to add to their CLAUDE.md or AGENTS.md.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
 
 ## Task skills
 
@@ -42,7 +42,8 @@ When the ask matches one of these, load that skill and follow its worked program
 - `podcast-transcript-search`: Use Arcmira to search podcast transcripts on YouTube for a topic, guest or phrase: which episodes covered it, what was said, and a timestamped link.
 - `brand-mention-monitoring`: Use Arcmira to monitor brand mentions on YouTube: how often a company or product comes up, which shows discuss it, whether it's rising, quotes and alerts.
 - `what-did-they-say`: Use Arcmira when asked what someone said about something: a person's or company's own words from YouTube, with the show, the date and a timestamped link.
-- `youtube-clip-finder`: Use Arcmira to find the clip: search YouTube transcripts for a moment, get a watch link at the second, start and end seconds, and an embed that starts there.
+- `youtube-clip-finder`: Find YouTube/podcast clip moments and exact cut timestamps, returning a ready Clip Studio link.
+- `youtube-clipper`: Clip, cut, or download any YouTube video segment as a faststart 1080p MP4 with `arcmira clip`, or open interactive Clip Studio (`--studio`).
 
 Anything else (one video's transcript, a topic across shows, who recommends a product on air) follows the procedure below.
 

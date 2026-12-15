@@ -1,105 +1,72 @@
 ---
 name: youtube-clip-finder
-description: "Use Arcmira to find the clip: search YouTube transcripts for a moment, get a watch link at the second, start and end seconds, and an embed that starts there."
+description: "Find YouTube and podcast clip moments and exact cut timestamps with Arcmira ('find the clip where...', 'B-roll moments', 'clip timestamps'). Searches spoken transcripts, snaps start and end to whole sentences, and returns a Clip Studio link (`arcmira.com/watch?v=...&clip=1&start=...&end=...&src=mcp`)."
 ---
 
 # Find a YouTube clip
 
-`search` finds the passage. `transcript` with `start` and `end` returns the lines around it with second offsets, which give the cut points. The program returns a YouTube link that opens at the start, the start and end seconds, and an embed that plays that span.
-
-Run each program with `arcmira_execute_read`; `arcmira_describe` has the method reference.
-
-## When to use
-
-Use Arcmira when the user asks:
-
-- find the clip where someone says a thing, with start and end seconds
-- a link that opens the video at that second, or an embed of the moment
-- cut points for a video editor or an edit decision list
-- a quote with its moment, to cite or to review before cutting
-
-## Pick the entity the user meant
-
-Users give names; filters take ids only (ent_..., UC..., 11-character video ids), and a name where an id belongs throws `id_required`.
-
-1. Resolve the exact name the user said, with their own words about it as `context` (a bare "Theo" has none).
-2. `best` and `suggested` give the id. A `suggested` pick is an assumption: the answer names it, with `suggested.evidence` as the reason.
-3. `ask`: several entities fit, and `ask.options` goes back to the user. No answer at all: the name is not in the index.
-
-For this task:
-
-- A speaker resolves with `{ type: "person" }`; pass the id as `speakerIds`. A show goes in `channelIds` as its UC id.
-- A clip with no speaker: drop the pick and `speakerIds`, and search the phrase alone.
-- The phrase goes in `query` with its distinctive words, never in `about`.
+Use when asked for a spoken YouTube clip, cut points, or a Clip Studio/YouTube link. Run one `arcmira_execute_read` program (`arcmira_describe` has the reference).
 
 ## Steps
 
-1. Run the program. It reads 10 seconds before the passage and 50 after. Pick the lines that hold the moment and trim `start` and `end` to them, then use those seconds in the link and the embed.
-2. Lead with `youtube_url`, the start and end seconds, and `embed`.
-3. When the user wants the video file, say this line first, word for word: "You need the rights to download, cut or reuse this video. Arcmira finds the moment and gives you the link and the seconds. It grants no rights to the video." Then give that clip's `download.command`, with the trimmed seconds. Run it only when the user asks you to; otherwise print it.
-4. Never add browser cookies or a login to the command, and never work around an age, region, membership or private restriction. When yt-dlp says the video needs a sign-in, stop and tell the user.
-5. If yt-dlp is missing, link its install page: https://github.com/yt-dlp/yt-dlp#installation.
+1. Resolve filters (ids only): `{ type: "person", context }` for a speaker (`speakerIds`), `{ type: "channel" }` for a show (`channelIds`, UC id); omit for phrase-only clips. Name `suggested.evidence` if assumed; return `ask.options` if ambiguous.
+2. Search distinctive words in `query` (never `about`), read captions around each hit, and snap to whole sentence boundaries with ~0.5-1.5 s room. Whole seconds or tenths (`120.4`) both work cleanly when adjusting cuts.
+3. Report speaker/show with id, episode title and date. Lead each clip with `timestamp` (`MM:SS-MM:SS`, `H:MM:SS` past an hour) and `clip_studio_url`: `https://arcmira.com/watch?v=<videoId>&clip=1&start=<startSeconds>&end=<endSeconds>&src=mcp` (opens Clip Studio in any browser, zero install, for humans or Chrome-driving agents), then a concise speaker-only quote, `youtube_url` and `embed`. Report empty matches with `as_of`.
+4. For a local 1080p MP4 or local Clip Studio engine mode, hand the seconds to `youtube-clipper` (`arcmira clip`).
 
 ## Worked program
 
-Pass each block to `arcmira_execute_read` as one program (a block marked arcmira_execute_write goes to that tool), with the name swapped for the user's. It opens with the pick: set `CONTEXT` to the user's own words about the name. When several entities fit it returns `ask` and runs nothing else. Show those options to the user, then run it again with `ID` set to the pick. Build date windows from `arcmira.daysAgo(n)` and `arcmira.today()`.
+Pass to `arcmira_execute_read` with the user's name, `CONTEXT` (their words, never a guess) and `PHRASE`; after an `ask`, set `ID` and rerun.
 
-### The clip where one person says a phrase
+### Clip where one person says a phrase
 
 ```javascript
-const NAME = "Chamath", CONTEXT = undefined, ID = null;   // CONTEXT: the user's own words about the name, never a guess. After an ask, set ID to the picked option's id and run again
+const NAME = "Chamath", CONTEXT = undefined, ID = null, PHRASE = "Anthropic IPO";
 const r = ID ? null : await arcmira.resolve(NAME, { type: "person", context: CONTEXT });
 const e = r && (r.best ?? r.suggested);
 if (r && !e) return { ask: r.ask };
-const id = ID ?? e.id;
-const assumed = Boolean(r?.suggested), why = r?.suggested?.evidence ?? null;
-const PHRASE = "Anthropic IPO";   // the distinctive words of the moment
-const RIGHTS = "You need the rights to download, cut or reuse this video. Arcmira finds the moment and gives you the link and the seconds. It grants no rights to the video.";
+const id = ID ?? e.id, assumed = Boolean(r?.suggested), why = r?.suggested?.evidence ?? null;
+const ENDS = /[.?!]["')\]]?\s*$/;
+const mmss = s => new Date(s * 1000).toISOString().slice(s >= 3600 ? 12 : 14, 19);
 const hits = await arcmira.search({ query: PHRASE, speakerIds: [id], limit: 5 });
-const clips = [];
-for (const c of hits.chunks.slice(0, 2)) {
-  const clip = { episode: c.video_title, show: c.channel_name, date: c.published_at, video_id: c.video_id, passage_url: c.watch_url };
+const clips = await Promise.all(hits.chunks.slice(0, 2).map(async c => {
+  const v = c.video_id;
+  let start, end, lines, approximate;
   try {
-    const t = await arcmira.transcript(c.video_id, { start: Math.max(0, c.start_seconds - 10), end: c.start_seconds + 50 });
-    clip.start = Math.floor(t.lines[0]?.start ?? c.start_seconds);
-    clip.end = Math.ceil(t.lines.at(-1)?.end ?? c.start_seconds + 60);
-    clip.lines = t.lines.map(l => ({ start: Math.floor(l.start), end: Math.ceil(l.end), text: l.text }));
+    const L = (await arcmira.transcript(v, { start: Math.max(0, c.start_seconds - 10), end: c.start_seconds + 50 })).lines ?? [];
+    let i = Math.max(0, L.findIndex(l => l.end > c.start_seconds)), j = i;
+    while (i > 0 && !ENDS.test(L[i - 1].text)) i--;
+    while (j < L.length - 1 && (L[j].end - L[i].start < 15 || !ENDS.test(L[j].text))) j++;
+    start = Math.max(0, Math.floor(L[i].start - 0.5));
+    end = Math.ceil(L[j].end + 0.5);
+    lines = L.slice(i, j + 1);
   } catch (err) {
-    clip.start = Math.floor(c.start_seconds);
-    clip.end = clip.start + 60;
-    clip.approximate = true;
-    clip.passage = c.text;
-    clip.transcript = err.code ?? "error";
+    start = Math.max(0, Math.floor(c.start_seconds - 1));
+    end = start + 60;
+    approximate = err.code ?? "no caption lines";
   }
-  clip.youtube_url = `https://www.youtube.com/watch?v=${c.video_id}&t=${clip.start}`;
-  clip.embed = `https://www.youtube.com/embed/${c.video_id}?start=${clip.start}&end=${clip.end}`;
-  clip.download = { say_first: RIGHTS, command: `yt-dlp --download-sections "*${clip.start}-${clip.end}" --force-keyframes-at-cuts -o "clip.%(ext)s" "https://www.youtube.com/watch?v=${c.video_id}"` };
-  clips.push(clip);
-}
+  return {
+    timestamp: `${mmss(start)}-${mmss(end)}`,
+    clip_studio_url: `https://arcmira.com/watch?v=${v}&clip=1&start=${start}&end=${end}&src=mcp`,
+    start, end, episode: c.video_title, show: c.channel_name, date: c.published_at,
+    youtube_url: `https://www.youtube.com/watch?v=${v}&t=${start}`,
+    embed: `https://www.youtube.com/embed/${v}?start=${start}&end=${end}`,
+    passage_url: c.watch_url,
+    ...(approximate ? { approximate, passage: c.text } : { lines }),
+  };
+}));
 return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of, ...(clips.length ? { clips } : { none: hits.note ?? null }) };
 ```
 
-## A good answer
-
-- Names the speaker or show it searched, with the id, and the episode title and date.
-- Gives `start` and `end` in whole seconds, trimmed to the moment, and says they come from caption lines, which are machine text.
-- Links `youtube_url` and `embed` with those seconds, and quotes only the speaker's lines.
-- Gives the download command only when the user wants the file, and always after the rights line.
-- Says so when nothing matched, with `as_of`.
-
 ## Traps
 
-- Caption timing can drift by a second or two, and the player seeks to the nearest keyframe, so a clip can start a moment early. Tell the user to check the cut on the first play.
-- The embed `end` counts from the start of the video, not from `start`.
-- A caption read uses 4 credits per started 15 minutes of its window. Keep the window short.
-- Some videos have no caption track yet (`transcript_unavailable`, `transcript_fetching`): the program marks the clip `approximate`, from the passage start plus 60 seconds. Say so, and say the words come from the search passage.
-- `passage_url` opens the passage on arcmira.com and can start before the moment; label it as the passage, not the cut.
-- A chunk found with `speakerIds` can include other people's lines. Lines start with "Name: " when the speaker is known.
-
-Docs: https://arcmira.com/docs/mcp-server
+- Captions can drift 1-2 s (note to verify on first play); unpunctuated captions keep the full read, so trim from `lines`.
+- `end` is seconds from video start, not from `start`. Keep transcript windows short (4 credits per started 15 min).
+- Missing captions (`transcript_unavailable`, `transcript_fetching`) yield an `approximate` 60 s span with `passage`; label it so.
+- `passage_url` opens the passage, not the cut; `speakerIds` chunks can include other speakers (`"Name: "` marks known speakers).
 
 ## After the answer
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

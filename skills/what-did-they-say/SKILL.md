@@ -1,6 +1,6 @@
 ---
 name: what-did-they-say
-description: "Use Arcmira when asked what someone said about something: a person's or company's own words from YouTube, with the show, the date and a timestamped link."
+description: "Find what a person or company said about a topic on YouTube and podcasts with Arcmira ('what did [person/company] say about [topic]'). Returns speaker-resolved verbatim quotes with show, episode date, and timestamp links."
 ---
 
 # What did they say
@@ -81,4 +81,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

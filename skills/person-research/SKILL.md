@@ -1,6 +1,6 @@
 ---
 name: person-research
-description: "Use Arcmira to research a person from what they said on YouTube: appearances, their own words with timestamps, who discusses them. For interview prep."
+description: "Research a person from spoken appearances on YouTube and podcasts with Arcmira ('prep for interview with [person]', 'appearances and quotes'). Queries speaker-resolved transcripts for their own words, timestamps, and shows that discuss them."
 ---
 
 # Person research
@@ -93,4 +93,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

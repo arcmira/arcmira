@@ -4,20 +4,345 @@
  * Planning reads the current state and never writes; applying runs the plan. Running it twice changes nothing the second time.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, platform } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync, symlinkSync, lstatSync, unlinkSync, rmSync } from "node:fs";
+import { homedir, platform, tmpdir } from "node:os";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { AGENTS, type AgentId } from "./agents";
+export { AGENTS, type AgentId };
 
 export const MCP_URL = "https://mcp.arcmira.com/mcp";
 const SERVER = "arcmira";
+const AGENT_PRIORITY = new Map<string, number>(AGENTS.map((id, index) => [id, index]));
+
+/** Compare two agent IDs by canonical flagship display priority. */
+export function compareAgentPriority(a: AgentId | string, b: AgentId | string): number {
+    return (AGENT_PRIORITY.get(a) ?? AGENTS.length) - (AGENT_PRIORITY.get(b) ?? AGENTS.length) || a.localeCompare(b);
+}
 /** The public repository that is both the MCP server and the Claude Code marketplace holding the arcmira plugin. */
 export const MARKETPLACE = { name: "arcmira", repo: "arcmira/mcp", plugin: "arcmira@arcmira" } as const;
 
 /** A skill as bundled with this CLI: skills/<name>/SKILL.md. */
 export type Skill = { name: string; content: string };
 
-export const AGENTS = ["claude-code", "codex", "cursor", "vscode", "gemini", "claude-desktop"] as const;
-export type AgentId = (typeof AGENTS)[number];
+export type SkillLock = {
+    version: 1;
+    canonical: string;
+    skills: string[];
+    links: Record<string, string[]>;
+    universal?: string[];
+    skippedUniversal?: string[];
+    plugins?: string[];
+    manifestRev?: string;
+    manifestEtag?: string;
+    surface?: string;
+    installedAt: string;
+};
+
+export type SkillLockMeta = {
+    manifestRev?: string;
+    manifestEtag?: string;
+    surface?: string;
+};
+
+const envOrHomeAgents = (home: string, env: NodeJS.ProcessEnv = process.env) => join(env.AGENTS_HOME || join(home, ".agents"));
+export const skillLockPath = (home = process.env.HOME || process.env.USERPROFILE || homedir(), env: NodeJS.ProcessEnv = process.env) =>
+    join(envOrHomeAgents(home, env), ".arcmira-skill-lock.json");
+
+export function readSkillLock(home = process.env.HOME || process.env.USERPROFILE || homedir(), env: NodeJS.ProcessEnv = process.env): SkillLock | undefined {
+    try {
+        const value = JSON.parse(readFileSync(skillLockPath(home, env), "utf8"));
+        return value && value.version === 1 && typeof value.canonical === "string" ? value as SkillLock : undefined;
+    } catch { return undefined; }
+}
+
+function removePath(path: string): void {
+    try { const stat = lstatSync(path); if (stat.isDirectory() && !stat.isSymbolicLink()) rmSync(path, { recursive: true }); else unlinkSync(path); } catch {}
+}
+
+function writeAtomic(filePath: string, content: string, mode?: number): void {
+    mkdirSync(dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
+    try {
+        writeFileSync(tmp, content, mode !== undefined ? { mode } : undefined);
+        renameSync(tmp, filePath);
+    } catch (error) {
+        try { unlinkSync(tmp); } catch {}
+        throw error;
+    }
+}
+
+export type HostSkillReport = {
+    hostId: AgentId;
+    name: string;
+    dir: string;
+    universal: boolean;
+    mode: "universal" | "symlink" | "copy";
+    installed: number;
+    unchanged: number;
+    skipped: Array<{ name: string; path: string }>;
+    relativeTarget?: string;
+};
+
+export type InstallCanonicalResult = {
+    lock: SkillLock;
+    canonical: string;
+    skillCount: number;
+    canonicalChanged: number;
+    hosts: HostSkillReport[];
+};
+
+export function abbrevHome(fullPath: string, home = process.env.HOME || process.env.USERPROFILE || homedir()): string {
+    if (!home) return fullPath;
+    const cleanHome = home.endsWith("/") || home.endsWith("\\") ? home.slice(0, -1) : home;
+    if (fullPath === cleanHome) return "~";
+    if (fullPath.startsWith(cleanHome + "/") || fullPath.startsWith(cleanHome + "\\")) {
+        return "~" + fullPath.slice(cleanHome.length);
+    }
+    return fullPath;
+}
+
+/** Normalize legacy CLI agent aliases (such as "cursor") onto canonical host ids. */
+export function normalizeAgentId(id: AgentId): AgentId {
+    return id === "cursor" ? "grok-build-cursor" : id;
+}
+
+/** Install one canonical copy and relative symlinks for every selected host, returning a compact report. */
+export function installCanonicalSkillsDetailed(
+    selected: Host[],
+    skills: Skill[],
+    env: NodeJS.ProcessEnv = process.env,
+    copy = false,
+    dryRun = false,
+    pluginHostIds: AgentId[] = [],
+    skippedUniversalHostIds: AgentId[] = [],
+    meta?: SkillLockMeta,
+): InstallCanonicalResult {
+    const home = env.HOME || env.USERPROFILE || homedir();
+    const canonical = env.AGENTS_HOME ? join(env.AGENTS_HOME, "skills") : join(home, ".agents", "skills");
+    if (!dryRun) mkdirSync(canonical, { recursive: true });
+    let canonicalChanged = 0;
+    for (const skill of skills) {
+        const path = join(canonical, skill.name, "SKILL.md");
+        const current = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+        if (current === skill.content) continue;
+        if (current === undefined || isOurs(current)) {
+            canonicalChanged++;
+            if (!dryRun) writeAtomic(path, skill.content);
+        }
+    }
+    const links: Record<string, string[]> = {};
+    const hostReports: HostSkillReport[] = [];
+    for (const host of selected) {
+        if (typeof host.skills !== "string") continue;
+        if (host.universal || host.skills === canonical) {
+            hostReports.push({
+                hostId: host.id,
+                name: host.name,
+                dir: canonical,
+                universal: true,
+                mode: "universal",
+                installed: canonicalChanged,
+                unchanged: skills.length - canonicalChanged,
+                skipped: [],
+            });
+            continue;
+        }
+        links[host.id] = [];
+        if (!dryRun) mkdirSync(host.skills, { recursive: true });
+        let installed = 0;
+        let unchanged = 0;
+        let usedCopy = copy;
+        const skipped: Array<{ name: string; path: string }> = [];
+        const relativeDir = relative(host.skills, canonical) || ".";
+
+        for (const skill of skills) {
+            const destination = join(host.skills, skill.name);
+            const target = join(canonical, skill.name);
+            const linkTarget = relative(host.skills, target) || ".";
+            try {
+                let stat: ReturnType<typeof lstatSync> | undefined;
+                try { stat = lstatSync(destination); } catch {}
+                if (stat) {
+                    if (!copy && stat.isSymbolicLink()) {
+                        const existingTarget = readlinkSync(destination);
+                        if (existingTarget === linkTarget || resolve(dirname(destination), existingTarget) === resolve(target)) {
+                            unchanged++;
+                            links[host.id].push(skill.name);
+                            continue;
+                        }
+                        if (!dryRun) removePath(destination);
+                    } else {
+                        const mdPath = join(destination, "SKILL.md");
+                        let existingContent: string | undefined;
+                        try { existingContent = readFileSync(mdPath, "utf8"); } catch {}
+                        if (existingContent !== undefined && !isOurs(existingContent)) {
+                            skipped.push({ name: skill.name, path: mdPath });
+                            continue;
+                        }
+                        if (copy && !stat.isSymbolicLink() && existingContent === skill.content) {
+                            unchanged++;
+                            links[host.id].push(skill.name);
+                            continue;
+                        }
+                        if (!dryRun) removePath(destination);
+                    }
+                }
+                if (!dryRun) {
+                    try {
+                        if (copy) throw new Error("copy requested");
+                        symlinkSync(linkTarget, destination, process.platform === "win32" ? "junction" : "dir");
+                    } catch {
+                        usedCopy = true;
+                        writeAtomic(join(destination, "SKILL.md"), skill.content);
+                    }
+                }
+                installed++;
+                links[host.id].push(skill.name);
+            } catch {
+                /* leave user-owned files untouched */
+            }
+        }
+        hostReports.push({
+            hostId: host.id,
+            name: host.name,
+            dir: host.skills,
+            universal: false,
+            mode: usedCopy ? "copy" : "symlink",
+            installed,
+            unchanged,
+            skipped,
+            relativeTarget: relativeDir,
+        });
+    }
+    const universalIds = hostReports.filter((h) => h.universal).map((h) => h.hostId);
+    const skippedUniversal = [...new Set(skippedUniversalHostIds)].filter((id) => !universalIds.includes(id));
+    const plugins = [...new Set(pluginHostIds)];
+    const lock: SkillLock = {
+        version: 1,
+        canonical,
+        skills: skills.map((s) => s.name),
+        links,
+        universal: universalIds,
+        ...(skippedUniversal.length > 0 ? { skippedUniversal } : {}),
+        ...(plugins.length > 0 ? { plugins } : {}),
+        ...(meta?.manifestRev ? { manifestRev: meta.manifestRev } : {}),
+        ...(meta?.manifestEtag ? { manifestEtag: meta.manifestEtag } : {}),
+        ...(meta?.surface ? { surface: meta.surface } : {}),
+        installedAt: new Date().toISOString(),
+    };
+    if (!dryRun) {
+        const lockPath = join(dirname(canonical), ".arcmira-skill-lock.json");
+        writeAtomic(lockPath, JSON.stringify(lock, null, 2) + "\n");
+    }
+    return { lock, canonical, skillCount: skills.length, canonicalChanged, hosts: hostReports };
+}
+
+/** Record plugin-only installations into the skill lockfile without creating canonical skill copies. */
+export function recordPluginSkillLock(pluginHostIds: AgentId[], env: NodeJS.ProcessEnv = process.env, meta?: SkillLockMeta): SkillLock {
+    const home = env.HOME || env.USERPROFILE || homedir();
+    const canonical = env.AGENTS_HOME ? join(env.AGENTS_HOME, "skills") : join(home, ".agents", "skills");
+    const existing = readSkillLock(home, env);
+    const plugins = [...new Set([...(existing?.plugins ?? []), ...pluginHostIds])];
+    const manifestRev = meta?.manifestRev ?? existing?.manifestRev;
+    const manifestEtag = meta?.manifestEtag ?? existing?.manifestEtag;
+    const surface = meta?.surface ?? existing?.surface;
+    const lock: SkillLock = {
+        version: 1,
+        canonical: existing?.canonical ?? canonical,
+        skills: existing?.skills ?? [],
+        links: existing?.links ?? {},
+        universal: existing?.universal ?? [],
+        ...(existing?.skippedUniversal?.length ? { skippedUniversal: existing.skippedUniversal } : {}),
+        plugins,
+        ...(manifestRev ? { manifestRev } : {}),
+        ...(manifestEtag ? { manifestEtag } : {}),
+        ...(surface ? { surface } : {}),
+        installedAt: new Date().toISOString(),
+    };
+    writeAtomic(skillLockPath(home, env), JSON.stringify(lock, null, 2) + "\n");
+    return lock;
+}
+
+/** Update manifest sync metadata in an existing lockfile without rewriting skill files. */
+export function updateSkillLockMeta(meta: SkillLockMeta, env: NodeJS.ProcessEnv = process.env): SkillLock | undefined {
+    const home = env.HOME || env.USERPROFILE || homedir();
+    const existing = readSkillLock(home, env);
+    if (!existing) return undefined;
+    const manifestRev = meta.manifestRev ?? existing.manifestRev;
+    const manifestEtag = meta.manifestEtag ?? existing.manifestEtag;
+    const surface = meta.surface ?? existing.surface;
+    const lock: SkillLock = {
+        ...existing,
+        ...(manifestRev ? { manifestRev } : {}),
+        ...(manifestEtag ? { manifestEtag } : {}),
+        ...(surface ? { surface } : {}),
+        installedAt: new Date().toISOString(),
+    };
+    writeAtomic(skillLockPath(home, env), JSON.stringify(lock, null, 2) + "\n");
+    return lock;
+}
+
+/** Read currently installed canonical skills when all lockfile skills exist on disk. */
+export function readCanonicalSkills(lock: SkillLock | undefined): Skill[] | undefined {
+    if (!lock || !Array.isArray(lock.skills) || lock.skills.length === 0) return undefined;
+    const out: Skill[] = [];
+    for (const name of lock.skills) {
+        if (!/^[a-z0-9-]+$/.test(name)) return undefined;
+        const mdPath = join(lock.canonical, name, "SKILL.md");
+        if (!existsSync(mdPath)) return undefined;
+        try {
+            out.push({ name, content: readFileSync(mdPath, "utf8") });
+        } catch {
+            return undefined;
+        }
+    }
+    return out;
+}
+
+/** Install one canonical copy and relative links for every selected host. */
+export function installCanonicalSkills(selected: Host[], skills: Skill[], env: NodeJS.ProcessEnv = process.env, copy = false): SkillLock {
+    return installCanonicalSkillsDetailed(selected, skills, env, copy, false).lock;
+}
+
+export function removeCanonicalSkills(env: NodeJS.ProcessEnv = process.env): { removed: string[]; lock?: SkillLock } {
+    const home = env.HOME || env.USERPROFILE || homedir();
+    const lock = readSkillLock(home, env);
+    if (!lock) return { removed: [] };
+    const removed: string[] = [];
+    const allHosts = hosts(env);
+    for (const [agent, names] of Object.entries(lock.links)) {
+        const root = allHosts.find((h) => h.id === agent)?.skills;
+        if (typeof root !== "string") continue;
+        for (const name of names) {
+            const targetPath = join(root, name);
+            const expectedCanonical = resolve(join(lock.canonical, name));
+            try {
+                const stat = lstatSync(targetPath);
+                if (stat.isSymbolicLink()) {
+                    const resolvedLink = resolve(dirname(targetPath), readlinkSync(targetPath));
+                    if (resolvedLink !== expectedCanonical) continue;
+                } else {
+                    const md = join(targetPath, "SKILL.md");
+                    if (existsSync(md) && !isOurs(readFileSync(md, "utf8"))) continue;
+                }
+                removePath(targetPath);
+                removed.push(targetPath);
+            } catch {}
+        }
+    }
+    for (const name of lock.skills) {
+        const skillDir = join(lock.canonical, name);
+        try {
+            lstatSync(skillDir);
+            const md = join(skillDir, "SKILL.md");
+            if (existsSync(md) && !isOurs(readFileSync(md, "utf8"))) continue;
+            removePath(skillDir);
+            removed.push(skillDir);
+        } catch {}
+    }
+    try { unlinkSync(skillLockPath(home, env)); } catch {}
+    return { removed, lock };
+}
 
 export type Auth = { kind: "oauth" } | { kind: "key"; key: string };
 
@@ -26,14 +351,16 @@ type McpStore =
     /** The host's own CLI owns the config (Claude Code's ~/.claude.json, Codex's TOML): ask it, then tell it. */
     | { kind: "cli"; bin: string; found?: string; has: string[]; add: (auth: Auth) => string[] }
     /** A JSON file the host reads; `field` holds the servers object. */
-    | { kind: "json"; path: string; field: "mcpServers" | "servers"; entry: (auth: Auth) => Record<string, unknown> }
+    | { kind: "json"; path: string; field: "mcpServers" | "servers" | "mcp"; entry: (auth: Auth) => Record<string, unknown> }
+    /** A YAML file the host reads; `section` holds the mapping of named servers (e.g. Hermes config.yaml `mcp_servers`). */
+    | { kind: "yaml"; path: string; section: string; lines: (auth: Auth) => string[] }
     /** No file or command to write: the user adds the connector in the app. */
     | { kind: "manual"; steps: string[] };
 
 /** Claude Code's plugin records, which say whether the arcmira marketplace is known, the plugin installed, and auto-update on. */
 type PluginStore = { knownMarketplaces: string; installedPlugins: string; settings: string };
 
-type Host = {
+export type Host = {
     id: AgentId;
     name: string;
     present: boolean;
@@ -42,9 +369,127 @@ type Host = {
     plugin?: PluginStore;
     /** The directory skills go in, one folder per skill, or why there is none. */
     skills: string | { none: string };
+    /** Universal agents consume the canonical store directly. */
+    universal?: boolean;
     /** What the user does once after setup with OAuth. */
     signIn: string;
 };
+
+export class SetupCancelledError extends Error {
+    readonly code = "cancelled";
+    constructor() { super("setup cancelled; nothing changed"); }
+}
+
+export type TtyInput = NodeJS.ReadStream & { setRawMode?: (mode: boolean) => void };
+export type TtyOutput = NodeJS.WriteStream;
+
+/**
+ * One-screen raw-mode selector. The stream parameters are injectable so the
+ * key loop can be exercised without a real terminal.
+ */
+export async function selectAgentsInteractive(
+    detected: Host[],
+    input: TtyInput = process.stdin,
+    output: TtyOutput = process.stderr,
+): Promise<Host[]> {
+    const visible = [...detected].sort((a, b) => compareAgentPriority(a.id, b.id));
+    if (visible.length === 0) throw new SetupCancelledError();
+
+    const useColor = !process.env.NO_COLOR && Boolean(output.isTTY || process.env.FORCE_COLOR);
+    const bold = (s: string) => (useColor ? `\x1b[1m${s}\x1b[0m` : s);
+    const dim = (s: string) => (useColor ? `\x1b[2m${s}\x1b[0m` : s);
+    const cyan = (s: string) => (useColor ? `\x1b[36m${s}\x1b[0m` : s);
+    const green = (s: string) => (useColor ? `\x1b[32m${s}\x1b[0m` : s);
+
+    const home = process.env.HOME || process.env.USERPROFILE || homedir();
+    const nameWidth = Math.min(22, Math.max(12, ...visible.map((h) => h.name.length)) + 2);
+    const selected = new Set(visible.map((host) => host.id));
+    let cursor = 0;
+    let raw = false;
+    let settled = false;
+    const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        input.removeListener("data", onData);
+        process.removeListener("SIGINT", onSignal);
+        process.removeListener("SIGTERM", onSignal);
+        try { input.setRawMode?.(false); } catch {}
+        try { input.pause(); } catch {}
+        output.write("\x1b[?25h\n");
+    };
+    const targetHint = (host: Host): string => {
+        if (host.plugin) return "plugin (OAuth)";
+        if (host.id === "t3-code" && host.mcp.kind === "json") return abbrevHome(host.mcp.path, home);
+        if (typeof host.skills === "string") return abbrevHome(host.skills, home);
+        return "manual";
+    };
+    const formatRow = (host: Host, index: number) => {
+        const active = index === cursor;
+        const checked = selected.has(host.id);
+        const ptr = active ? cyan("❯") : " ";
+        const mark = checked ? green("●") : dim("○");
+        const paddedName = host.name.padEnd(nameWidth);
+        const label = checked ? paddedName : dim(paddedName);
+        return `${ptr} ${mark} ${label}${dim(targetHint(host))}`;
+    };
+    const render = () => {
+        const lines = [
+            `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} of ${AGENTS.length} agents · Global + Canonical Symlink`)}`,
+            dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels"),
+            "",
+            ...visible.map((host, idx) => formatRow(host, idx)),
+        ];
+        output.write("\x1b[2J\x1b[H" + lines.join("\n") + "\n");
+    };
+    const onSignal = () => finish(new SetupCancelledError());
+    const finish = (error?: Error) => {
+        cleanup();
+        if (error) rejectPromise?.(error);
+        else resolvePromise?.(visible.filter((host) => selected.has(host.id)));
+    };
+    let pending = "";
+    const handleKey = (key: string): boolean => {
+        if (key === "\u0003" || key === "q" || key === "Q") { finish(new SetupCancelledError()); return true; }
+        if (key === "\r" || key === "\n") { finish(); return true; }
+        if (key === " ") { const id = visible[cursor].id; selected.has(id) ? selected.delete(id) : selected.add(id); render(); return false; }
+        if (key === "a" || key === "A") { const all = selected.size !== visible.length; selected.clear(); if (all) for (const host of visible) selected.add(host.id); render(); return false; }
+        if (key === "\u001b[A" || key === "k") { cursor = (cursor + visible.length - 1) % visible.length; render(); return false; }
+        if (key === "\u001b[B" || key === "j") { cursor = (cursor + 1) % visible.length; render(); return false; }
+        return false;
+    };
+    const onData = (chunk: Buffer | string) => {
+        pending += Buffer.from(chunk).toString("utf8");
+        while (pending.length > 0 && !settled) {
+            if (pending[0] === "\u001b") {
+                if (pending.length === 1) return;
+                if (pending[1] === "[") {
+                    if (pending.length < 3) return;
+                    const seq = pending.slice(0, 3);
+                    pending = pending.slice(3);
+                    if (handleKey(seq)) return;
+                    continue;
+                }
+                pending = pending.slice(1);
+                continue;
+            }
+            const ch = pending[0];
+            pending = pending.slice(1);
+            if (handleKey(ch)) return;
+        }
+    };
+    let resolvePromise: ((hosts: Host[]) => void) | undefined;
+    let rejectPromise: ((error: Error) => void) | undefined;
+    const promise = new Promise<Host[]>((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+    try {
+        input.setRawMode?.(true); raw = true;
+        input.resume(); input.on("data", onData);
+        process.once("SIGINT", onSignal); process.once("SIGTERM", onSignal);
+        output.write("\x1b[?25l"); render();
+        return await promise;
+    } finally {
+        if (raw) cleanup();
+    }
+}
 
 export type Target = "mcp" | "plugin" | "skill" | "update";
 
@@ -52,6 +497,7 @@ export type Target = "mcp" | "plugin" | "skill" | "update";
 export type Action =
     | { host: AgentId; target: Target; kind: "run"; argv: string[] }
     | { host: AgentId; target: Target; kind: "json"; path: string; field: string; name: string; entry: Record<string, unknown>; merge?: boolean; summary: string }
+    | { host: AgentId; target: Target; kind: "yaml"; path: string; section: string; name: string; lines: string[]; summary: string }
     | { host: AgentId; target: "skill"; kind: "file"; path: string; content: string; replaces: boolean }
     | { host: AgentId; target: Target; kind: "unchanged" | "manual"; detail: string };
 
@@ -79,9 +525,19 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
     const support = appSupport(home, env);
     const vscodeUser = support ? join(support, "Code", "User") : join(home, ".vscode");
     const desktop = support && platform() !== "linux" ? join(support, "Claude") : undefined;
-    const claude = findBin("claude", env, [join(home, ".claude", "local", "claude")]);
+    const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
+    const codexHome = env.CODEX_HOME || join(home, ".codex");
+    const grokHome = env.GROK_HOME || join(home, ".grok");
+    const hermesHome = env.HERMES_HOME || join(home, ".hermes");
+    const geminiHome = env.GEMINI_HOME || join(home, ".gemini");
+    const claude = findBin("claude", env, [join(claudeDir, "local", "claude")]);
     const codex = findBin("codex", env);
-    return [
+    const canonical = join(env.AGENTS_HOME || join(home, ".agents"), "skills");
+    const root = (p: string) => p;
+    const binPresent = (name: string, dirs: string[] = []) => Boolean(findBin(name, env, dirs));
+    const pathPresent = (p: string) => existsSync(p);
+    const appPresent = (name: string) => platform() === "darwin" && !home.startsWith(tmpdir()) && !home.startsWith("/var/folders/") && existsSync(join("/Applications", `${name}.app`));
+    const known: Host[] = [
         {
             id: "claude-code",
             name: "Claude Code",
@@ -94,12 +550,12 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
                 add: (auth) => ["mcp", "add", "--transport", "http", "--scope", "user", SERVER, MCP_URL, ...(auth.kind === "key" ? ["--header", `Authorization: Bearer ${auth.key}`] : [])],
             },
             plugin: {
-                knownMarketplaces: join(home, ".claude", "plugins", "known_marketplaces.json"),
-                installedPlugins: join(home, ".claude", "plugins", "installed_plugins.json"),
-                settings: join(home, ".claude", "settings.json"),
+                knownMarketplaces: join(claudeDir, "plugins", "known_marketplaces.json"),
+                installedPlugins: join(claudeDir, "plugins", "installed_plugins.json"),
+                settings: join(claudeDir, "settings.json"),
             },
-            skills: join(home, ".claude", "skills"),
-            signIn: "In Claude Code, run /mcp, pick plugin:arcmira:arcmira (or arcmira) and choose Authenticate.",
+            skills: join(claudeDir, "skills"),
+            signIn: "run /mcp and Authenticate (or: claude mcp login plugin:arcmira:arcmira).",
         },
         {
             id: "codex",
@@ -112,16 +568,17 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
                 has: ["mcp", "get", SERVER],
                 add: (auth) => ["mcp", "add", SERVER, "--url", MCP_URL, ...(auth.kind === "key" ? ["--bearer-token-env-var", "ARCMIRA_API_KEY"] : [])],
             },
-            skills: join(home, ".agents", "skills"),
-            signIn: "Run: codex mcp login arcmira",
+            skills: canonical,
+            universal: true,
+            signIn: "run codex mcp login arcmira.",
         },
         {
-            id: "cursor",
-            name: "Cursor",
+            id: "grok-build-cursor",
+            name: "Grok Build (Cursor)",
             present: existsSync(join(home, ".cursor")),
             mcp: { kind: "json", path: join(home, ".cursor", "mcp.json"), field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
             skills: join(home, ".cursor", "skills"),
-            signIn: "In Cursor, open Settings, then MCP, and choose Connect beside arcmira.",
+            signIn: "In Grok Build (Cursor), open Settings, then MCP, and choose Connect beside arcmira.",
         },
         {
             id: "vscode",
@@ -134,10 +591,10 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
         {
             id: "gemini",
             name: "Gemini CLI",
-            present: onPath("gemini", env) || existsSync(join(home, ".gemini")),
-            mcp: { kind: "json", path: join(home, ".gemini", "settings.json"), field: "mcpServers", entry: (auth) => ({ httpUrl: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
-            skills: join(home, ".gemini", "skills"),
-            signIn: "In Gemini CLI, run /mcp auth arcmira.",
+            present: onPath("gemini", env) || existsSync(geminiHome),
+            mcp: { kind: "json", path: join(geminiHome, "settings.json"), field: "mcpServers", entry: (auth) => ({ httpUrl: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
+            skills: join(geminiHome, "skills"),
+            signIn: "run /mcp auth arcmira.",
         },
         {
             id: "claude-desktop",
@@ -145,12 +602,107 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
             present: desktop !== undefined && existsSync(desktop),
             mcp: {
                 kind: "manual",
-                steps: ["Open Customize, then Connectors, and choose Add custom connector.", `Enter ${MCP_URL}, leave the headers empty, and follow the sign in.`],
+                steps: [`Customize -> Connectors -> Add custom connector (${MCP_URL}).`],
             },
             skills: { none: "Claude Desktop takes skills as an upload: Customize, then Skills." },
             signIn: "Claude Desktop signs in when you add the connector.",
         },
+        {
+            id: "antigravity",
+            name: "Antigravity",
+            present:
+                binPresent("antigravity") ||
+                binPresent("agy") ||
+                pathPresent(join(home, ".antigravity")) ||
+                pathPresent(join(geminiHome, "antigravity")) ||
+                pathPresent(join(geminiHome, "config")) ||
+                pathPresent(join(geminiHome, "config", "mcp_config.json")) ||
+                appPresent("Antigravity"),
+            mcp: { kind: "json", path: join(geminiHome, "config", "mcp_config.json"), field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
+            skills: join(geminiHome, "config", "skills"),
+            signIn: "In Antigravity, open MCP Servers and authenticate arcmira.",
+        },
+        {
+            id: "t3-code",
+            name: "T3 Code",
+            present: pathPresent(join(home, ".t3", "userdata")) || pathPresent(join(home, ".t3")) || appPresent("T3 Code"),
+            mcp: {
+                kind: "json",
+                path: join(home, ".t3", "userdata", "settings.json"),
+                field: "mcpServers",
+                entry: (auth) => ({
+                    enabled: true,
+                    transport: {
+                        type: "http",
+                        url: MCP_URL,
+                        headers: auth.kind === "key" ? [{ name: "Authorization", value: `Bearer ${auth.key}` }] : [],
+                    },
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "In T3 Code, open Settings -> MCP Servers and sign in to arcmira.",
+        },
+        {
+            id: "opencode",
+            name: "OpenCode",
+            present: binPresent("opencode") || pathPresent(join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode")) || appPresent("OpenCode"),
+            mcp: {
+                kind: "json",
+                path: join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode", "opencode.json"),
+                field: "mcp",
+                entry: (auth) => ({ type: "remote", url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+            },
+            skills: join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode", "skills"),
+            signIn: "run opencode mcp auth arcmira.",
+        },
+        {
+            id: "hermes-agent",
+            name: "Hermes Agent",
+            present: binPresent("hermes") || pathPresent(hermesHome),
+            mcp: {
+                kind: "yaml",
+                path: join(hermesHome, "config.yaml"),
+                section: "mcp_servers",
+                lines: (auth) =>
+                    auth.kind === "key"
+                        ? [`url: ${MCP_URL}`, "headers:", `  Authorization: ${JSON.stringify(`Bearer ${auth.key}`)}`]
+                        : [`url: ${MCP_URL}`, "auth: oauth"],
+            },
+            skills: join(hermesHome, "skills"),
+            signIn: "run hermes mcp login arcmira.",
+        },
+        {
+            id: "goose",
+            name: "Goose",
+            present: binPresent("goose") || pathPresent(join(home, ".config", "goose")),
+            mcp: {
+                kind: "manual",
+                steps: [`Run: goose configure (add streamable_http extension "${SERVER}" at ${MCP_URL}).`],
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "In Goose, authorize arcmira when prompted on first use.",
+        },
     ];
+    const specs: Array<[AgentId, string, boolean, string, string, boolean?]> = [
+        ["grok-build-cli", "Grok Build CLI", binPresent("grok") || pathPresent(grokHome), join(grokHome, "skills"), join(grokHome, "mcp.json")],
+        ["github-copilot", "GitHub Copilot", pathPresent(join(home, ".copilot")) && !pathPresent(vscodeUser), join(home, ".copilot", "skills"), join(vscodeUser, "mcp.json")],
+        ["windsurf", "Windsurf", pathPresent(join(home, ".windsurf")), join(home, ".windsurf", "skills"), join(home, ".windsurf", "mcp.json")],
+        ["cline", "Cline", pathPresent(join(home, ".cline")), canonical, join(home, ".cline", "mcp.json"), true],
+        ["zed", "Zed", pathPresent(join(home, ".config", "zed")) || pathPresent(join(home, ".zed")), canonical, join(home, ".config", "zed", "settings.json"), true],
+        ["kilo-code", "Kilo Code", pathPresent(join(home, ".kilocode")), canonical, join(home, ".kilocode", "mcp.json"), true],
+        ["droid", "Droid", binPresent("droid") || pathPresent(join(home, ".droid")), canonical, join(home, ".droid", "mcp.json"), true],
+        ["warp", "Warp", pathPresent(join(home, ".warp")), canonical, join(home, ".warp", "mcp.json"), true],
+        ["kimi-code-cli", "Kimi Code CLI", binPresent("kimi") || pathPresent(join(home, ".kimi")), canonical, join(home, ".kimi", "mcp.json"), true],
+    ];
+    for (const [id, name, present, skills, mcpPath, universal] of specs) {
+        known.push({ id, name, present, universal, skills, mcp: { kind: "json", path: mcpPath, field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) }, signIn: `Open ${name} settings and connect arcmira.` });
+    }
+    // Keep the full registry visible to callers while only present hosts are selected by setup.
+    const genericNames: Record<string, string> = { "roo-cline": "Roo Code", "amazon-q": "Amazon Q", aider: "Aider", continue: "Continue", augment: "Augment", kiro: "Kiro", trae: "Trae", junie: "Junie", codeium: "Codeium", "sourcegraph-cody": "Sourcegraph Cody", tabnine: "Tabnine", replit: "Replit", "firebase-studio": "Firebase Studio", bolt: "Bolt", v0: "v0", lovable: "Lovable", qodo: "Qodo", devin: "Devin", openhands: "OpenHands", plandex: "Plandex", mentat: "Mentat", "gpt-pilot": "GPT Pilot", sweep: "Sweep", supermaven: "Supermaven", void: "Void", lapce: "Lapce", neovim: "Neovim", emacs: "Emacs", jetbrains: "JetBrains", "visual-studio": "Visual Studio", xcode: "Xcode", "android-studio": "Android Studio", unity: "Unity", "unreal-engine": "Unreal Engine", "roblox-studio": "Roblox Studio", raycast: "Raycast", notion: "Notion", slack: "Slack", discord: "Discord", linear: "Linear", asana: "Asana", "chatgpt-desktop": "ChatGPT Desktop", manus: "Manus", pi: "Pi", custom: "Custom agent" };
+    for (const id of AGENTS) if (!known.some((h) => h.id === id) && genericNames[id]) known.push({ id, name: genericNames[id], present: false, skills: canonical, universal: true, mcp: { kind: "manual", steps: [`Add ${MCP_URL} in ${genericNames[id]}.`] }, signIn: `Open ${genericNames[id]} and authenticate arcmira.` });
+    return known.sort((a, b) => compareAgentPriority(a.id, b.id));
 }
 
 /** JSON with comments is valid in some of these files (VS Code's mcp.json); we read strict JSON and hand anything else to the user. */
@@ -167,6 +719,86 @@ function readJson(path: string): Record<string, unknown> | "absent" | "unreadabl
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Locate a top-level YAML mapping section and an optional named child block within it without external YAML parsers. */
+function inspectYamlServer(
+    text: string,
+    section: string,
+    name: string,
+): { kind: "missing-section" } | { kind: "inline-empty"; lineIndex: number } | { kind: "unreadable" } | { kind: "section"; sectionLine: number; sectionEnd: number; indent: string; entryStart?: number; entryEnd?: number; entryLines?: string[] } {
+    const rawLines = text.replace(/\r\n/g, "\n").split("\n");
+    const sectionRe = new RegExp(`^${section}:(?:\\s*(?:#.*)?)?$`);
+    const inlineEmptyRe = new RegExp(`^${section}:\\s*\\{\\s*\\}(?:\\s*#.*)?$`);
+    const inlineOtherRe = new RegExp(`^${section}:\\s*\\S`);
+    let sectionLine = -1;
+    for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        if (sectionRe.test(line)) { sectionLine = i; break; }
+        if (inlineEmptyRe.test(line)) return { kind: "inline-empty", lineIndex: i };
+        if (inlineOtherRe.test(line)) return { kind: "unreadable" };
+    }
+    if (sectionLine === -1) return { kind: "missing-section" };
+    let sectionEnd = sectionLine + 1;
+    while (sectionEnd < rawLines.length) {
+        const line = rawLines[sectionEnd];
+        if (line.trim() === "" || /^\s*#/.test(line) || /^\s+/.test(line)) sectionEnd++;
+        else break;
+    }
+    while (sectionEnd > sectionLine + 1 && rawLines[sectionEnd - 1].trim() === "") sectionEnd--;
+
+    let indent = "  ";
+    for (let i = sectionLine + 1; i < sectionEnd; i++) {
+        const m = rawLines[i].match(/^(\s+)([A-Za-z0-9_.-]+):\s*(?:#.*)?$/);
+        if (m) { indent = m[1]; break; }
+    }
+    const keyRe = new RegExp(`^${indent}${name}:(?:\\s*(?:#.*)?)?$`);
+    for (let i = sectionLine + 1; i < sectionEnd; i++) {
+        if (keyRe.test(rawLines[i])) {
+            let entryEnd = i + 1;
+            const childPrefix = indent + " ";
+            while (entryEnd < sectionEnd) {
+                const l = rawLines[entryEnd];
+                if (l.trim() === "" || /^\s*#/.test(l) || l.startsWith(childPrefix) || l.startsWith(indent + "\t")) entryEnd++;
+                else break;
+            }
+            while (entryEnd > i + 1 && rawLines[entryEnd - 1].trim() === "") entryEnd--;
+            const bodyIndent = indent + "  ";
+            const entryLines = rawLines.slice(i + 1, entryEnd).map((l) => (l.startsWith(bodyIndent) ? l.slice(bodyIndent.length) : l.trimStart()));
+            return { kind: "section", sectionLine, sectionEnd, indent, entryStart: i, entryEnd, entryLines };
+        }
+    }
+    return { kind: "section", sectionLine, sectionEnd, indent };
+}
+
+function mergeYamlServer(existing: string | undefined, section: string, name: string, lines: string[]): string {
+    const buildBlock = (indent: string) => [
+        `${indent}${name}:`,
+        ...lines.map((l) => `${indent}  ${l}`),
+    ];
+    if (!existing || existing.trim() === "") {
+        return [`${section}:`, ...buildBlock("  "), ""].join("\n");
+    }
+    const info = inspectYamlServer(existing, section, name);
+    if (info.kind === "unreadable") throw new Error(`cannot safely merge "${name}" under "${section}" in YAML`);
+    const rawLines = existing.replace(/\r\n/g, "\n").split("\n");
+    if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
+    if (info.kind === "missing-section") {
+        if (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() !== "") rawLines.push("");
+        rawLines.push(`${section}:`, ...buildBlock("  "));
+        return rawLines.join("\n") + "\n";
+    }
+    if (info.kind === "inline-empty") {
+        rawLines.splice(info.lineIndex, 1, `${section}:`, ...buildBlock("  "));
+        return rawLines.join("\n") + "\n";
+    }
+    const block = buildBlock(info.indent);
+    if (info.entryStart !== undefined && info.entryEnd !== undefined) {
+        rawLines.splice(info.entryStart, info.entryEnd - info.entryStart, ...block);
+    } else {
+        rawLines.splice(info.sectionEnd, 0, ...block);
+    }
+    return rawLines.join("\n") + "\n";
+}
+
 function planMcp(host: Host, auth: Auth, env: NodeJS.ProcessEnv): Action {
     const store = host.mcp;
     if (store.kind === "manual") return { host: host.id, target: "mcp", kind: "manual", detail: store.steps.join(" ") };
@@ -176,6 +808,22 @@ function planMcp(host: Host, auth: Auth, env: NodeJS.ProcessEnv): Action {
         if (probe.status === 0) return { host: host.id, target: "mcp", kind: "unchanged", detail: `already configured (${store.bin} ${store.has.join(" ")})` };
         return { host: host.id, target: "mcp", kind: "run", argv: [store.found, ...store.add(auth)] };
     }
+    if (store.kind === "yaml") {
+        const lines = store.lines(auth);
+        if (existsSync(store.path)) {
+            let text: string;
+            try { text = readFileSync(store.path, "utf8"); } catch { return { host: host.id, target: "mcp", kind: "manual", detail: `cannot read ${store.path}; add "${SERVER}" under "${store.section}"` }; }
+            const info = inspectYamlServer(text, store.section, SERVER);
+            if (info.kind === "unreadable") {
+                return { host: host.id, target: "mcp", kind: "manual", detail: `${store.path} has a non-block "${store.section}" section; add "${SERVER}" manually` };
+            }
+            if (info.kind === "section" && info.entryStart !== undefined) {
+                const same = info.entryLines && info.entryLines.length === lines.length && info.entryLines.every((l, i) => l.trim() === lines[i].trim());
+                if (auth.kind === "oauth" || same) return { host: host.id, target: "mcp", kind: "unchanged", detail: `already in ${store.path}` };
+            }
+        }
+        return { host: host.id, target: "mcp", kind: "yaml", path: store.path, section: store.section, name: SERVER, lines, summary: `"${SERVER}" to ${store.path}` };
+    }
     const entry = store.entry(auth);
     const current = readJson(store.path);
     const manual = `add "${SERVER}": ${JSON.stringify(entry)} under "${store.field}" in ${store.path}`;
@@ -183,18 +831,6 @@ function planMcp(host: Host, auth: Auth, env: NodeJS.ProcessEnv): Action {
     const existing = current === "absent" ? undefined : (current[store.field] as Record<string, unknown> | undefined)?.[SERVER];
     if (existing !== undefined && (auth.kind === "oauth" || sameJson(existing, entry))) return { host: host.id, target: "mcp", kind: "unchanged", detail: `already in ${store.path}` };
     return { host: host.id, target: "mcp", kind: "json", path: store.path, field: store.field, name: SERVER, entry, summary: `"${SERVER}" to ${store.path}` };
-}
-
-function planSkills(host: Host, skills: Skill[]): Action[] {
-    const root = host.skills;
-    if (typeof root !== "string") return [{ host: host.id, target: "skill", kind: "manual", detail: root.none }];
-    return skills.map((skill): Action => {
-        const path = join(root, skill.name, "SKILL.md");
-        const current = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-        if (current === skill.content) return { host: host.id, target: "skill", kind: "unchanged", detail: path };
-        if (current !== undefined && !isOurs(current)) return { host: host.id, target: "skill", kind: "manual", detail: `${path} is another skill with the same name; left alone` };
-        return { host: host.id, target: "skill", kind: "file", path, content: skill.content, replaces: current !== undefined };
-    });
 }
 
 /** Every Arcmira skill says so in its description, so setup never replaces a same-named skill someone else wrote. */
@@ -229,15 +865,20 @@ function planPlugin(host: Host, store: PluginStore, bin: string, env: NodeJS.Pro
         );
     }
     const direct = spawnSync(bin, ["mcp", "get", SERVER], { env, stdio: "ignore", timeout: 20_000 });
-    if (direct.status === 0) actions.push({ host: host.id, target: "mcp", kind: "manual", detail: `an older direct "${SERVER}" server duplicates the plugin's; remove it: claude mcp remove ${SERVER} --scope user` });
+    if (direct.status === 0) actions.push({ host: host.id, target: "mcp", kind: "manual", detail: `remove duplicate direct server: claude mcp remove ${SERVER} --scope user` });
     return actions;
 }
 
-export function plan(selected: Host[], auth: Auth, skills: Skill[], env: NodeJS.ProcessEnv = process.env): Action[] {
+export function plan(selected: Host[], auth: Auth, _skills: Skill[], env: NodeJS.ProcessEnv = process.env): Action[] {
     return selected.flatMap((host) => {
         const bin = host.mcp.kind === "cli" ? host.mcp.found : undefined;
         if (host.plugin && bin && auth.kind === "oauth") return planPlugin(host, host.plugin, bin, env);
-        return [planMcp(host, auth, env), ...planSkills(host, skills)];
+        const mcpAction = planMcp(host, auth, env);
+        if (typeof host.skills !== "string") {
+            return [mcpAction, { host: host.id, target: "skill", kind: "manual", detail: host.skills.none }];
+        }
+        // Canonical store + relative symlinks are managed by installCanonicalSkillsDetailed (no legacy file copies).
+        return [mcpAction];
     });
 }
 
@@ -250,11 +891,12 @@ export function apply(action: Action, env: NodeJS.ProcessEnv = process.env): voi
         const root = current === "absent" ? {} : current;
         const field = objectAt(root, action.field) ?? {};
         const entry = action.merge ? { ...(objectAt(field, action.name) ?? {}), ...action.entry } : action.entry;
-        mkdirSync(dirname(action.path), { recursive: true });
-        writeFileSync(action.path, JSON.stringify({ ...root, [action.field]: { ...field, [action.name]: entry } }, null, 2) + "\n");
+        writeAtomic(action.path, JSON.stringify({ ...root, [action.field]: { ...field, [action.name]: entry } }, null, 2) + "\n");
+    } else if (action.kind === "yaml") {
+        const existing = existsSync(action.path) ? readFileSync(action.path, "utf8") : undefined;
+        writeAtomic(action.path, mergeYamlServer(existing, action.section, action.name, action.lines));
     } else if (action.kind === "file") {
-        mkdirSync(dirname(action.path), { recursive: true });
-        writeFileSync(action.path, action.content);
+        writeAtomic(action.path, action.content);
     }
 }
 
@@ -271,6 +913,8 @@ export function describe(action: Action, auth: Auth, dryRun: boolean): string {
                 return [verb("added"), action.argv.map(shellWord).join(" ")];
             case "json":
                 return [action.target === "update" ? verb("set") : verb("added"), action.summary];
+            case "yaml":
+                return [verb("added"), action.summary];
             case "file":
                 return [action.replaces ? verb("updated") : verb("installed"), action.path];
             case "unchanged":
@@ -279,7 +923,7 @@ export function describe(action: Action, auth: Auth, dryRun: boolean): string {
                 return ["by hand", action.detail];
         }
     })();
-    return redact(`${action.host.padEnd(15)}${action.target.padEnd(8)}${status.padEnd(16)}${detail}`, auth);
+    return redact(`${action.host.padEnd(20)}${action.target.padEnd(8)}${status.padEnd(16)}${detail}`, auth);
 }
 
 /** The skill directories setup wrote to, so a newer CLI can refresh those copies and add skills it bundles for the first time. */
@@ -292,7 +936,7 @@ export function recordPath(configDir: string): string {
 export function writeRecord(configDir: string, version: string, roots: string[], names: string[]): void {
     const previous = readRecord(configDir)?.roots ?? [];
     mkdirSync(configDir, { recursive: true, mode: 0o700 });
-    writeFileSync(recordPath(configDir), JSON.stringify({ version, roots: [...new Set([...previous, ...roots])], names }, null, 2) + "\n");
+    writeAtomic(recordPath(configDir), JSON.stringify({ version, roots: [...new Set([...previous, ...roots])], names }, null, 2) + "\n");
 }
 
 function readRecord(configDir: string): SetupRecord | undefined {
@@ -304,28 +948,52 @@ function readRecord(configDir: string): SetupRecord | undefined {
 export const skillRoot = (path: string) => dirname(dirname(path));
 
 /**
- * After an upgrade, rewrite the Arcmira skills in each directory setup used, and add skills new in this version.
- * A skill the user deleted stays deleted, and a same-named skill someone else wrote is never touched. Returns how many directories changed.
+ * After an upgrade, rewrite the Arcmira skills in each directory setup used (including the canonical
+ * store and linked host symlinks for skills newly introduced in this version).
+ * A skill the user deleted stays deleted, and a same-named skill someone else wrote is never touched.
+ * Returns how many directories changed.
  */
-export function refreshSkills(configDir: string, version: string, skills: Skill[]): number {
+export function refreshSkills(configDir: string, version: string, skills: Skill[], env: NodeJS.ProcessEnv = process.env): number {
     const record = readRecord(configDir);
     if (!record || record.version === version) return 0;
     const known = new Set(record.names ?? skills.map((s) => s.name));
-    let count = 0;
+    const home = env.HOME || env.USERPROFILE || homedir();
+    const lock = readSkillLock(home, env);
+    const changedRoots = new Set<string>();
     for (const root of record.roots) {
         if (!existsSync(root)) continue;
         let changed = false;
+        const isLinkedRoot = lock && root !== lock.canonical && existsSync(lock.canonical);
         for (const skill of skills) {
-            const path = join(root, skill.name, "SKILL.md");
+            const skillDir = join(root, skill.name);
+            const path = join(skillDir, "SKILL.md");
+            let stat: ReturnType<typeof lstatSync> | undefined;
+            try { stat = lstatSync(skillDir); } catch {}
             const current = existsSync(path) ? readFileSync(path, "utf8") : undefined;
             if (current === skill.content) continue;
-            if (current === undefined ? known.has(skill.name) : !isOurs(current)) continue;
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, skill.content);
-            changed = true;
+            if (current === undefined) {
+                if (known.has(skill.name)) continue;
+                if (isLinkedRoot && !stat) {
+                    const target = join(lock.canonical, skill.name);
+                    if (existsSync(join(target, "SKILL.md"))) {
+                        try {
+                            symlinkSync(relative(root, target) || ".", skillDir, process.platform === "win32" ? "junction" : "dir");
+                            changed = true;
+                            continue;
+                        } catch {}
+                    }
+                }
+                writeAtomic(path, skill.content);
+                changed = true;
+            } else if (isOurs(current)) {
+                writeAtomic(path, skill.content);
+                changed = true;
+            }
         }
-        if (changed) count++;
+        if (changed) changedRoots.add(root);
     }
     writeRecord(configDir, version, [], skills.map((s) => s.name));
-    return count;
+    if (changedRoots.size === 0) return 0;
+    const nonCanonical = [...changedRoots].filter((r) => !lock || r !== lock.canonical);
+    return nonCanonical.length > 0 ? nonCanonical.length : changedRoots.size;
 }

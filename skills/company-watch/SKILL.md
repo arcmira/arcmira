@@ -1,6 +1,6 @@
 ---
 name: company-watch
-description: "Use Arcmira to watch what YouTube says about a company, podcasts included: recent mentions, counts, momentum and quotes, then alerts."
+description: "Track what YouTube and podcasts say about a company with Arcmira ('keep me posted on [company]', 'what was said about X lately'). Combines indexed mentions, momentum, verbatim quotes, and email or Slack monitor alerts."
 ---
 
 # Company watch
@@ -96,4 +96,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget.
 
-If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
+If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).

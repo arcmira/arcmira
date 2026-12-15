@@ -40,6 +40,7 @@ const COMMANDS = {
     "monitors attach": ["monitors", "attach", "mon_1", "trk_1"],
     "integrations slack": ["integrations", "slack"],
     whoami: ["whoami"],
+    feedback: ["feedback", "Need YouTube comments search", "--category", "missing"],
     api: ["api", "GET", "/v1/me"],
 };
 
@@ -276,4 +277,49 @@ test("resolve prints best, states an assumed suggestion, and lists ask options p
     const ask = await arcmira(["resolve", "Jordan"]);
     assert.equal(ask.code, 0, ask.stderr);
     assert.match(ask.stdout, /Which Jordan do you mean\?\n  ent_7  Jordan \(organization\), sneaker brand\n  ent_8  Michael Jordan \(person\), basketball player/);
+});
+
+test("feedback submits experience feedback with category, notes, metadata, and idempotency key", async () => {
+    const res = await arcmira([
+        "feedback",
+        "Add YouTube playlist batch clipping",
+        "--category",
+        "missing",
+        "--source-url",
+        "https://www.youtube.com/@TBPN",
+        "--request-id",
+        "req_123",
+        "--mcp-call-id",
+        "mcpc_0123456789abcdef0123456789abcdef",
+    ]);
+    assert.equal(res.code, 0, res.stderr);
+    assert.match(res.stdout, /Logged fbk_42 \(missing\)\. Read status: arcmira api GET \/v1\/feedback\/fbk_42/);
+    const sent = fake.requests.at(-1);
+    assert.equal(sent.method, "POST");
+    assert.equal(sent.path, "/v1/feedback");
+    assert.match(sent.headers["idempotency-key"] ?? "", /^[0-9a-f-]{36}$/);
+    assert.deepEqual(sent.body, {
+        type: "experience",
+        category: "missing",
+        notes: "Add YouTube playlist batch clipping",
+        source_url: "https://www.youtube.com/@TBPN",
+        request_id: "req_123",
+        mcp_call_id: "mcpc_0123456789abcdef0123456789abcdef",
+    });
+
+    // Defaults category to "other" when omitted and joins unquoted multi-word notes
+    const def = await arcmira(["feedback", "Clips", "work", "great", "--json"]);
+    assert.equal(def.code, 0, def.stderr);
+    assert.equal(JSON.parse(def.stdout).feedback_id, "fbk_42");
+    assert.deepEqual(fake.requests.at(-1).body, {
+        type: "experience",
+        category: "other",
+        notes: "Clips work great",
+    });
+
+    // Rejects invalid category or mcp-call-id before making a request
+    const before = fake.requests.length;
+    assert.equal((await arcmira(["feedback", "Missing show", "--category", "nope"])).code, 2);
+    assert.equal((await arcmira(["feedback", "Missing show", "--mcp-call-id", "not_valid"])).code, 2);
+    assert.equal(fake.requests.length, before);
 });

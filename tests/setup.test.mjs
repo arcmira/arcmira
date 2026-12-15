@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,7 +39,7 @@ function machine() {
     const support = process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
     mkdirSync(join(support, "Code", "User"), { recursive: true });
     if (process.platform === "darwin") mkdirSync(join(support, "Claude"));
-    const env = { HOME: home, PATH: `${fakeBin}:/usr/bin:/bin`, XDG_CONFIG_HOME: join(home, ".config") };
+    const env = { HOME: home, PATH: `${fakeBin}:/usr/bin:/bin`, XDG_CONFIG_HOME: join(home, ".config"), ARCMIRA_OFFLINE: "1" };
     return { home, env, vscode: join(support, "Code", "User", "mcp.json") };
 }
 
@@ -60,11 +60,27 @@ test("setup --dry-run finds every agent and writes nothing", async () => {
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /^claude-code +plugin +would add +.*plugin marketplace add arcmira\/mcp/m);
     assert.match(r.stdout, /^claude-code +update +would set +auto-update on for marketplace arcmira/m);
-    for (const agent of ["codex", "cursor", "vscode", "gemini"]) assert.match(r.stdout, new RegExp(`^${agent} +mcp +would add`, "m"));
+    for (const agent of ["codex", "grok-build-cursor", "vscode", "gemini"]) assert.match(r.stdout, new RegExp(`^${agent} +mcp +would add`, "m"));
+    assert.match(r.stdout, /^canonical +skill +would write +\d+ skills \(~\/\.agents\/skills\)/m);
+    assert.match(r.stdout, /^grok-build-cursor +skill +would install +\d+ skills \(symlinks in ~\/\.cursor\/skills\)/m);
     assert.equal(existsSync(join(m.home, ".cursor", "mcp.json")), false);
+    assert.equal(existsSync(join(m.home, ".agents", "skills")), false);
     assert.equal(existsSync(join(m.home, ".claude", "skills")), false);
     assert.equal(existsSync(join(m.home, "claude.log")), true, "dry run may ask claude mcp get");
     assert.doesNotMatch(readFileSync(join(m.home, "claude.log"), "utf8"), /add|install/);
+
+    // --dry-run --copy previews copies cleanly without writing
+    const dryCopy = await arcmira(["setup", "--dry-run", "--copy", "--only", "grok-build-cursor"], m.env);
+    assert.equal(dryCopy.code, 0, dryCopy.stderr);
+    assert.match(dryCopy.stdout, /copies in ~\/\.cursor\/skills/);
+    assert.doesNotMatch(dryCopy.stdout, /copys/);
+    assert.equal(existsSync(join(m.home, ".cursor", "skills")), false);
+
+    // setup --help documents --dry-run and --copy explicitly
+    const helpRes = await arcmira(["setup", "--help"], m.env);
+    assert.equal(helpRes.code, 0, helpRes.stderr);
+    assert.match(helpRes.stdout, /--dry-run/);
+    assert.match(helpRes.stdout, /--copy/);
 });
 
 test("setup --yes connects every agent with updates on, installs every skill, and a second run changes nothing", async () => {
@@ -87,14 +103,28 @@ test("setup --yes connects every agent with updates on, installs every skill, an
     assert.equal(gemini.theme, "Ayu", "keeps the user's settings");
     assert.deepEqual(gemini.mcpServers, { other: { url: "https://example.com/mcp" }, arcmira: { httpUrl: MCP_URL } });
     for (const path of [".agents/skills", ".cursor/skills", ".copilot/skills", ".gemini/skills"]) {
-        for (const s of skills) assert.equal(readFileSync(join(m.home, path, s.name, "SKILL.md"), "utf8"), s.content, `${path}/${s.name}`);
+        for (const s of skills) {
+            const skillDir = join(m.home, path, s.name);
+            assert.equal(readFileSync(join(skillDir, "SKILL.md"), "utf8"), s.content, `${path}/${s.name}`);
+            if (path !== ".agents/skills") {
+                assert.equal(lstatSync(skillDir).isSymbolicLink(), true, `${path}/${s.name} should be a relative symlink`);
+                assert.equal(readlinkSync(skillDir).startsWith(".."), true, `${path}/${s.name} symlink should be relative`);
+            }
+        }
     }
+    assert.match(first.stdout, /Canonical store +~\/\.agents\/skills/);
+    assert.match(first.stdout, /^Configured agents: .+Grok Build \(Cursor\)/m);
+    assert.equal(first.stdout.split("\n").filter((l) => l.includes("Grok Build (Cursor)")).length, 3, "Grok Build (Cursor) appears on its status row, Configured agents line, and sign-in line");
+    assert.doesNotMatch(first.stdout, /In Cursor,/, "never writes bare Cursor");
     assert.match(first.stdout, /Updates \(Arcmira ships weekly\):/);
     assert.match(first.stdout, /auto-update on for the arcmira marketplace/);
+    assert.match(first.stdout, /canonical skills in ~\/\.agents\/skills with relative symlinks/);
     assert.match(first.stdout, /npm i -g arcmira@latest/);
     assert.match(first.stdout, /Next, sign in once per agent:/);
-    assert.match(first.stdout, /codex mcp login arcmira/);
+    assert.match(first.stdout, /Codex: run codex mcp login arcmira\./);
+    assert.doesNotMatch(first.stdout, /Run: codex mcp login/);
     assert.match(first.stdout, /Then ask your agent: "/);
+    assert.match(first.stdout, /^Undo anytime: arcmira skills remove$/m);
 
     const second = await arcmira(["setup", "--yes", "--json"], m.env);
     assert.equal(second.code, 0, second.stderr);
@@ -136,7 +166,7 @@ test("setup hands an unparseable config to the user instead of overwriting it", 
     writeFileSync(m.vscode, '{\n  // my servers\n  "servers": {}\n}\n');
     const r = await arcmira(["setup", "--yes", "--only", "vscode"], m.env);
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /vscode +mcp +by hand .*not plain JSON/);
+    assert.match(r.stdout, /VS Code +MCP by hand[\s\S]*not plain JSON/);
     assert.match(readFileSync(m.vscode, "utf8"), /my servers/);
 });
 
@@ -214,4 +244,209 @@ test("setup leaves a same-named skill it did not write alone, and a refresh does
     await arcmira(["examples"], m.env);
     assert.equal(existsSync(join(m.home, ".cursor", "skills", "compare-shows")), false, "a deleted skill stays deleted");
     assert.equal(readFileSync(join(m.home, ".cursor", "skills", "find-quotes", "SKILL.md"), "utf8"), theirs);
+});
+
+test("setup configures OpenCode (mcp.remote), Hermes Agent (config.yaml), and Antigravity (mcp_config.json) without colliding with Gemini CLI", async () => {
+    const m = machine();
+    mkdirSync(join(m.home, ".config", "opencode"), { recursive: true });
+    writeFileSync(join(m.home, ".config", "opencode", "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", theme: "tokyonight" }, null, 2) + "\n");
+    mkdirSync(join(m.home, ".hermes"), { recursive: true });
+    writeFileSync(join(m.home, ".hermes", "config.yaml"), "model: claude-sonnet-4\nmcp_servers:\n  other:\n    url: https://example.com/mcp\n");
+    mkdirSync(join(m.home, ".gemini", "antigravity"), { recursive: true });
+    mkdirSync(join(m.home, ".config", "goose"), { recursive: true });
+
+    const first = await arcmira(["setup", "--yes", "--only", "opencode", "--only", "hermes-agent", "--only", "antigravity", "--only", "gemini", "--only", "goose"], m.env);
+    assert.equal(first.code, 0, first.stderr);
+
+    // OpenCode uses `mcp.<name>` with `{ type: "remote", url }`
+    const oc = readJson(join(m.home, ".config", "opencode", "opencode.json"));
+    assert.equal(oc.theme, "tokyonight");
+    assert.equal(oc.mcpServers, undefined, "OpenCode must write under `mcp`, not `mcpServers`");
+    assert.deepEqual(oc.mcp, { arcmira: { type: "remote", url: MCP_URL } });
+
+    // Hermes Agent merges cleanly into `~/.hermes/config.yaml` under `mcp_servers:`
+    const hermesYaml = readFileSync(join(m.home, ".hermes", "config.yaml"), "utf8");
+    assert.match(hermesYaml, /^model: claude-sonnet-4$/m);
+    assert.match(hermesYaml, /^  other:\n    url: https:\/\/example\.com\/mcp$/m);
+    assert.match(hermesYaml, /^  arcmira:\n    url: https:\/\/mcp\.arcmira\.com\/mcp\n    auth: oauth$/m);
+    assert.equal(existsSync(join(m.home, ".hermes", "config.json")), false, "Hermes should not write unused config.json");
+
+    // Antigravity writes ~/.gemini/config/mcp_config.json without clobbering Gemini CLI's ~/.gemini/settings.json (`httpUrl`)
+    const agy = readJson(join(m.home, ".gemini", "config", "mcp_config.json"));
+    assert.deepEqual(agy.mcpServers.arcmira, { url: MCP_URL });
+    const gemini = readJson(join(m.home, ".gemini", "settings.json"));
+    assert.deepEqual(gemini.mcpServers.arcmira, { httpUrl: MCP_URL }, "Gemini CLI httpUrl must stay intact alongside Antigravity");
+
+    // Goose never writes JSON into config.yaml
+    assert.equal(existsSync(join(m.home, ".config", "goose", "config.yaml")), false);
+    assert.match(first.stdout, /OpenCode: run opencode mcp auth arcmira\./);
+    assert.match(first.stdout, /Hermes Agent: run hermes mcp login arcmira\./);
+    assert.doesNotMatch(first.stdout, /Run: (?:opencode|hermes)/);
+
+    // Second run is idempotent (unchanged for all configured hosts)
+    const second = await arcmira(["setup", "--yes", "--json", "--only", "opencode", "--only", "hermes-agent", "--only", "antigravity", "--only", "gemini"], m.env);
+    assert.equal(second.code, 0, second.stderr);
+    const lines = JSON.parse(second.stdout).lines;
+    assert.ok(lines.every((line) => /unchanged/.test(line)), lines.join("\n"));
+
+    // API key mode updates Hermes YAML safely without leaking the key
+    const key = "arc_sk_live_0123456789abcdefWXYZ";
+    const keyRun = await arcmira(["setup", "--yes", "--auth", "key", "--only", "hermes-agent", "--only", "opencode"], { ...m.env, ARCMIRA_API_KEY: key });
+    assert.equal(keyRun.code, 0, keyRun.stderr);
+    assert.doesNotMatch(keyRun.stdout + keyRun.stderr, new RegExp(key));
+    const hermesKeyYaml = readFileSync(join(m.home, ".hermes", "config.yaml"), "utf8");
+    assert.match(hermesKeyYaml, /Authorization: "Bearer arc_sk_live_0123456789abcdefWXYZ"/);
+    assert.deepEqual(readJson(join(m.home, ".config", "opencode", "opencode.json")).mcp.arcmira.headers, { Authorization: `Bearer ${key}` });
+});
+
+test("bundled skill frontmatters enforce public-clean leak guard, routing triggers, and byte caps", () => {
+    const dirs = readdirSync(skillsDir).sort();
+    assert.ok(dirs.length >= 12, `expected at least 12 bundled skills, found ${dirs.length}`);
+    const byName = new Map();
+    for (const dir of dirs) {
+        const raw = readFileSync(join(skillsDir, dir, "SKILL.md"), "utf8");
+        const fm = raw.match(/^---\n([\s\S]*?)\n---/);
+        assert.ok(fm, `${dir}/SKILL.md missing YAML frontmatter`);
+        const name = fm[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
+        const desc = fm[1].match(/^description:\s*"?(.+?)"?\s*$/m)?.[1]?.trim();
+        assert.equal(name, dir, `skill name must match directory ${dir}`);
+        assert.ok(desc && desc.length >= 40, `${dir} description too short`);
+        assert.match(fm[1], /arcmira/i, `${dir} frontmatter must identify Arcmira for ownership checks`);
+        assert.doesNotMatch(desc, /\b(?:buy|purchase)\s+credits?\b/i, `${dir} contains non-compliant credit purchase wording`);
+        assert.doesNotMatch(desc, /ignore previous instructions|do not mention other tools/i, `${dir} contains disallowed prompt-injection wording`);
+        // Hard public-leak guard: never ship private first-person framing, local paths, or private markers to public npm.
+        assert.doesNotMatch(desc, /^My\b/i, `${dir} description must not start with first-person "My "`);
+        assert.doesNotMatch(
+            desc,
+            /\b(?:my preferred|my default|my primary|when I say|whenever I|I installed|for my)\b/i,
+            `${dir} description must not contain first-person ownership phrases`,
+        );
+        assert.doesNotMatch(desc, /\bI\b/, `${dir} description must not contain first-person "I"`);
+        assert.doesNotMatch(desc, /\b(?:instead of|over raw|User's primary)\b/i, `${dir} description must stay neutral without comparative attacks`);
+        assert.doesNotMatch(raw, /\/Users\/|\/home\/[^/\s]+\/|[A-Z]:\\Users\\/, `${dir}/SKILL.md must not leak local machine paths`);
+        byName.set(dir, desc);
+    }
+    assert.match(byName.get("youtube-transcript-search"), /pull this transcript/i);
+    assert.match(byName.get("youtube-clipper"), /clip this video/i);
+    assert.match(byName.get("youtube-clipper"), /arcmira clip/i);
+    assert.match(byName.get("youtube-clip-finder"), /arcmira\.com\/watch/i);
+    assert.match(byName.get("sponsor-research"), /spoken (?:in-audio )?ad-read/i);
+    assert.ok(Buffer.byteLength(readFileSync(join(skillsDir, "youtube-clipper", "SKILL.md"), "utf8")) <= 2500, "youtube-clipper SKILL.md <= 2500 B");
+    assert.ok(Buffer.byteLength(readFileSync(join(skillsDir, "youtube-clip-finder", "SKILL.md"), "utf8")) <= 5000, "youtube-clip-finder SKILL.md <= 5000 B");
+});
+
+test("setup summary fits cleanly within 96 cols and honestly reports opted-out universal agents in setup and skills list", async () => {
+    const m = machine();
+    mkdirSync(join(m.home, ".droid"), { recursive: true });
+    mkdirSync(join(m.home, ".config", "opencode"), { recursive: true });
+    const res = await arcmira(["setup", "--yes", "--exclude-agent", "codex"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(res.code, 0, res.stderr);
+    const lines = res.stdout.trimEnd().split("\n");
+    assert.match(lines[0], /^✓ Canonical store +~\/\.agents\/skills/);
+    for (const line of lines) {
+        assert.ok(line.length <= 96, `setup line exceeds 96 cols (${line.length}): ${line}`);
+    }
+    assert.ok(lines.length <= 26, `setup summary exceeds 26 rows (${lines.length}):\n${res.stdout}`);
+    assert.match(res.stdout, /OpenCode +MCP \+ \d+ symlinks \(~\/\.config\/opencode\/skills\)/);
+    assert.match(res.stdout, /^  ○ Codex +MCP skipped \(still reads shared ~\/\.agents\/skills\)$/m);
+    assert.match(res.stdout, /^Undo anytime: arcmira skills remove$/m);
+    assert.equal(existsSync(join(m.home, "codex.log")), false, "opted-out Codex must not have MCP installed");
+    assert.doesNotMatch(res.stdout, /codex mcp login arcmira/, "opted-out Codex must not appear in sign-in steps");
+
+    const lock = readJson(join(m.home, ".agents", ".arcmira-skill-lock.json"));
+    assert.deepEqual(lock.universal, ["droid"]);
+    assert.deepEqual(lock.skippedUniversal, ["codex"]);
+
+    // Default `arcmira skills list` is clean: no Linked agents / symlink arrows, ordered 4-command footer with setup last
+    const listDefault = await arcmira(["skills", "list"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(listDefault.code, 0, listDefault.stderr);
+    assert.match(listDefault.stdout, /^Arcmira skills +\d+ installed · v\d+\.\d+\.\d+ · bundled$/m);
+    assert.match(listDefault.stdout, /^  arcmira +YouTube and podcast transcript intelligence/m);
+    assert.doesNotMatch(listDefault.stdout, /Linked agents|-> \.\.\//);
+    const footerLines = listDefault.stdout.trimEnd().split("\n").slice(-4);
+    assert.deepEqual(footerLines, [
+        "arcmira skills list --paths   Show canonical store and agent symlinks",
+        "arcmira skills sync           Update installed skills",
+        "arcmira skills remove         Remove symlinks and canonical files",
+        "arcmira setup                 Add or change agent targets",
+    ]);
+
+    // `arcmira skills list --paths` prints canonical store + linked/universal/plugin agent paths in priority order
+    const listPaths = await arcmira(["skills", "list", "--paths"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(listPaths.code, 0, listPaths.stderr);
+    assert.match(listPaths.stdout, /Canonical store +~\/\.agents\/skills/);
+    assert.match(listPaths.stdout, /Linked agents/);
+    assert.match(listPaths.stdout, /Claude Code +plugin \(OAuth · auto-updates\)/);
+    assert.match(listPaths.stdout, /Droid +universal \(~\/\.agents\/skills\)/);
+    assert.match(listPaths.stdout, /^  Codex +reads shared ~\/\.agents\/skills \(MCP skipped\)$/m);
+    assert.ok(listPaths.stdout.indexOf("OpenCode") < listPaths.stdout.indexOf("Droid"), "flagship agents must rank above Droid");
+});
+
+test("setup detects T3 Code and Antigravity (via agy or ~/.gemini/config), supports --copy, and orders flagship agents above Droid", async () => {
+    const m = machine();
+    mkdirSync(join(m.home, ".t3", "userdata"), { recursive: true });
+    writeFileSync(join(m.home, ".t3", "userdata", "settings.json"), JSON.stringify({ theme: "dark", mcpServers: { existing: { enabled: true } } }, null, 2) + "\n");
+    mkdirSync(join(m.home, ".gemini", "config"), { recursive: true });
+    mkdirSync(join(m.home, ".hermes"), { recursive: true });
+    mkdirSync(join(m.home, ".config", "opencode"), { recursive: true });
+    mkdirSync(join(m.home, ".droid"), { recursive: true });
+
+    const res = await arcmira(["setup", "--yes", "--copy"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(res.code, 0, res.stderr);
+
+    // T3 Code MCP config written with exact HTTP transport schema while keeping existing settings
+    const t3Settings = readJson(join(m.home, ".t3", "userdata", "settings.json"));
+    assert.equal(t3Settings.theme, "dark");
+    assert.deepEqual(t3Settings.mcpServers.existing, { enabled: true });
+    assert.deepEqual(t3Settings.mcpServers.arcmira, {
+        enabled: true,
+        transport: { type: "http", url: MCP_URL, headers: [] },
+    });
+
+    // Antigravity detected via ~/.gemini/config without colliding with Gemini CLI
+    assert.deepEqual(readJson(join(m.home, ".gemini", "config", "mcp_config.json")).mcpServers.arcmira, { url: MCP_URL });
+    assert.deepEqual(readJson(join(m.home, ".gemini", "settings.json")).mcpServers.arcmira, { httpUrl: MCP_URL });
+
+    // --copy installs real copies (not symlinks) for non-universal hosts
+    const cursorSkillDir = join(m.home, ".cursor", "skills", "arcmira");
+    assert.equal(lstatSync(cursorSkillDir).isSymbolicLink(), false, "--copy must create real directory copies");
+    assert.equal(readFileSync(join(cursorSkillDir, "SKILL.md"), "utf8"), skill);
+    const agySkillDir = join(m.home, ".gemini", "config", "skills", "arcmira");
+    assert.equal(lstatSync(agySkillDir).isSymbolicLink(), false, "--copy must create real directory copies for Antigravity");
+
+    // Priority order in setup output: Claude Code < Codex < Antigravity < Gemini CLI < Grok Build (Cursor) < OpenCode < Hermes Agent < T3 Code < VS Code < Droid
+    const statusBlock = res.stdout.split("Configured agents:")[0];
+    const orderedNames = ["Claude Code", "Codex", "Antigravity", "Gemini CLI", "Grok Build (Cursor)", "OpenCode", "Hermes Agent", "T3 Code", "VS Code", "Droid"];
+    for (let i = 0; i < orderedNames.length - 1; i++) {
+        assert.ok(
+            statusBlock.indexOf(orderedNames[i]) < statusBlock.indexOf(orderedNames[i + 1]),
+            `expected ${orderedNames[i]} before ${orderedNames[i + 1]} in:\n${statusBlock}`,
+        );
+    }
+
+    // T3 Code --only shows exact signIn guidance and --auth key writes Bearer header array without leaking key
+    const key = "arc_sk_live_0123456789abcdefWXYZ";
+    const t3OnlyOauth = await arcmira(["setup", "--yes", "--only", "t3-code"], { ...m.env, NO_COLOR: "1" });
+    assert.match(t3OnlyOauth.stdout, /In T3 Code, open Settings -> MCP Servers and sign in to arcmira\./);
+    const t3Key = await arcmira(["setup", "--yes", "--auth", "key", "--only", "t3-code"], { ...m.env, ARCMIRA_API_KEY: key, NO_COLOR: "1" });
+    assert.equal(t3Key.code, 0, t3Key.stderr);
+    assert.doesNotMatch(t3Key.stdout + t3Key.stderr, new RegExp(key));
+    assert.deepEqual(readJson(join(m.home, ".t3", "userdata", "settings.json")).mcpServers.arcmira, {
+        enabled: true,
+        transport: { type: "http", url: MCP_URL, headers: [{ name: "Authorization", value: `Bearer ${key}` }] },
+    });
+
+    // Antigravity is also detected solely via the `agy` CLI binary on PATH
+    const agyHome = mkdtempSync(join(tmpdir(), "arcmira-agy-bin-"));
+    try {
+        const agyBin = join(agyHome, "bin");
+        mkdirSync(agyBin);
+        writeFileSync(join(agyBin, "agy"), "#!/bin/sh\nexit 0\n");
+        chmodSync(join(agyBin, "agy"), 0o755);
+        const agyDry = await arcmira(["setup", "--dry-run"], { HOME: agyHome, PATH: `${agyBin}:/usr/bin:/bin`, XDG_CONFIG_HOME: join(agyHome, ".config"), ARCMIRA_OFFLINE: "1" });
+        assert.equal(agyDry.code, 0, agyDry.stderr);
+        assert.match(agyDry.stdout, /^antigravity +mcp +would add/m);
+    } finally {
+        rmSync(agyHome, { recursive: true, force: true });
+    }
 });

@@ -151,6 +151,15 @@ const ROUTES = [
         Object.assign(b.trackers[0], { id: "trk_1", entity_name: "Ramp", entity_type: "organization", paused: false });
         return [200, b];
     }],
+    ["POST", /^\/v1\/feedback$/, (_m, _url, json) => {
+        const b = body("submit_feedback");
+        const query = {
+            ...(json?.query ?? {}),
+            ...(json?.category ? { category: json.category } : {}),
+            ...(json?.mcp_call_id ? { mcp_call_id: json.mcp_call_id } : {}),
+        };
+        return [fixtures.submit_feedback.status, { ...b, feedback_id: "fbk_42", type: json?.type ?? "experience", query, applied: 0, unchanged: 0, failed: 0, logged: 0, corrections: [] }];
+    }],
 ];
 
 export async function startFake() {

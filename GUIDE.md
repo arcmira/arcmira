@@ -669,7 +669,7 @@ Arcmira changes weekly. Three parts keep you current:
 
 - **The MCP server** is remote. Every client fetches its tools and instructions on connect, and `describe` returns the reference from the server on every call, so the MCP server alone is always current.
 - **The Claude Code plugin** updates in the background once auto-update is on. `arcmira setup` turns it on. By hand: run `/plugin`, open **Marketplaces**, pick `arcmira`, and choose **Enable auto-update**. Update now: `claude plugin update arcmira@arcmira`.
-- **Skill copies and this CLI.** `arcmira` checks npm for a newer version at most once a day and prints one line when there is one (`ARCMIRA_NO_UPDATE_CHECK=1` or `CI` turns the check off). Update with `npm i -g arcmira@latest`. The first command the new version runs rewrites every skill directory setup used (recorded in `~/.config/arcmira/setup.json`), adding skills that are new in that version.
+- **Skill copies and this CLI.** `arcmira setup` and `arcmira skills sync` fetch the latest verified skills manifest (with SHA-256 verification and automatic offline fallback to bundled skills; set `ARCMIRA_OFFLINE=1` or pass `--offline` to skip remote sync). `arcmira` also checks npm for a newer version at most once a day and prints one line when there is one (`ARCMIRA_NO_UPDATE_CHECK=1` or `CI` turns the check off). Update with `npm i -g arcmira@latest`. The first command the new version runs rewrites every skill directory setup used (recorded in `~/.config/arcmira/setup.json`), adding skills that are new in that version.
 
 `arcmira examples` prints worked tasks: resolve a name, check the row, then filter by its id.
 
@@ -706,6 +706,7 @@ Aliases
 
 Account
   arcmira setup [--only agent]        connect the MCP server and skills to your coding agents, updates on
+  arcmira skills <list|sync|remove>   list, sync, or remove Arcmira skills in the canonical store
   arcmira login [email] [--code N] [--key arc_sk_...]
   arcmira logout
   arcmira whoami                      the account the key spends and your role there, key id and label, plan, scopes, rate limit, credits, and where the key came from
@@ -715,13 +716,14 @@ Account
   arcmira auth token [--reveal]       the key in use, masked unless --reveal
 
 Any endpoint
+  arcmira feedback <notes> [--category C]  report a missing source/capability or workflow issue
   arcmira api <method> <path>         -f key=value, -F key=value|@file, -H 'Name: value', --body @file|-, --paginate, --verbose
   arcmira schema [command|operationId] method, path, parameters and body fields, offline
   arcmira docs [query]                search the docs, or print their address
   arcmira examples                    worked examples, resolve first then filter by id
 
 Not available yet (each prints the arcmira api call that does the same, and exits 2)
-  arcmira feedback, arcmira keys
+  arcmira keys
 
 Also: arcmira help [command], --help, --version
 ```
@@ -743,7 +745,7 @@ Every dated command takes `--after` (inclusive) and `--before` (exclusive), as a
 - Reserved flags: `--dry-run`, `--force`, `-y`/`--yes`, `--profile` and `--jq` exit 2 in this version outside `arcmira setup`; their names are held for write commands to come.
 - Requests carry `User-Agent: arcmira-cli/<version>`. The SDK used on its own sends `arcmira/<version>`.
 - Telemetry: none. The CLI sends only the API requests you ask for, plus a docs search when you run `arcmira docs <query>`.
-- Environment: `ARCMIRA_API_KEY`, `ARCMIRA_BASE_URL` (API origin), `ARCMIRA_DOCS_URL` (docs origin, for tests), `XDG_CONFIG_HOME`, `NO_COLOR`.
+- Environment: `ARCMIRA_API_KEY`, `ARCMIRA_BASE_URL` (API origin), `ARCMIRA_DOCS_URL` (docs origin, for tests), `ARCMIRA_OFFLINE` (skip remote skills manifest sync), `XDG_CONFIG_HOME`, `NO_COLOR`.
 
 `arcmira <command> --help` lists each option with examples. `scripts/cli-audit/conformance.mjs` scores every command against a local fake of the API.
 
