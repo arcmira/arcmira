@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.4
+
+- Add `arcmira clip` local 1080p MP4 clip engine (`-o` Smart-Cut default, `--fast` keyframe-aligned stream-copy, `--studio` persistent loopback daemon with keyframe-aligned prewarm reporting, and `arcmira clip doctor`).
+- Add canonical `~/.agents/skills` installation with relative per-agent symlinks across 66 supported hosts (including T3 Code and Antigravity), true single-Enter interactive `arcmira setup` in canonical priority order with upfront target paths, `--copy` and `--dry-run` flags, honest reporting for opted-out universal hosts, and clean `arcmira skills list [--paths]|sync|remove`.
+- Add `arcmira skills sync` to fetch SHA-256 verified skill manifests with ETag (`304`) caching, offline fallback to bundled neutral skills, `X-Arcmira-Skills-Rev` attribution, and interactive TTY-only update notices.
+- Add first-class `arcmira feedback <notes> [--category ...]` for submitting attributed experience feedback directly from the CLI.
+- Add bundled `youtube-clipper` skill and update `youtube-clip-finder` for decimal timestamps and sentence-boundary cuts.
+- Optimize CLI startup latency and published package footprint.
+
 ## 0.6.3
 
 Generated from the API document of 2026-11-09.
