@@ -2,11 +2,11 @@
 
 ## 0.6.4
 
-- Add `arcmira clip` local MP4 clip engine (up to 1080p): `-o <path>` writes a frame-exact MP4, `--fast` stream-copies from the nearest keyframe, `--studio` starts or reuses a loopback engine (`127.0.0.1:47891` by default, or another available loopback port) with keyframe-aligned prewarm reporting and opens a Clip Studio URL tagged `src=cli` (free sign-in on arcmira.com; MCP-generated links use `src=mcp`), plus `arcmira clip serve` (foreground loopback server) and `arcmira clip doctor`.
-- Add canonical `~/.agents/skills` installation with relative per-agent symlinks, auto-detection for 20 local coding agents (including T3 Code and Antigravity) and explicit `--only` targets for additional hosts, interactive `arcmira setup` in priority order with upfront target paths, `--copy` and `--dry-run` flags, explicit reporting for opted-out universal hosts, and `arcmira skills list [--paths]`, `sync`, and `remove`.
-- Add `arcmira skills sync`, which updates installed skills from Arcmira, checks each file's SHA-256, and falls back to the bundled skills offline (`--offline` or `ARCMIRA_OFFLINE=1`).
-- Add `arcmira feedback <notes>` (`--category`, `--source-url`, `--request-id`, `--mcp-call-id`) to submit experience feedback from the terminal.
-- Sync all twelve bundled agent skills from `arcmira/mcp` 0.10.29: add `youtube-clipper` (behind the rights confirmation) and update `youtube-clip-finder` for sentence-boundary cuts, decimal timestamps, and Clip Studio links.
+- Add optional open-source `arcmira clip` (Apache-2.0) to cut MP4s up to 1080p on your computer. Arcmira servers never fetch video.
+- `-o` cuts frame-exact, `--fast` copies from the nearest keyframe, and `--studio` pairs Clip Studio (`src=cli`) on `127.0.0.1:47891` or a free loopback port. `arcmira clip serve` runs in the foreground; `arcmira clip doctor` checks setup.
+- Add `arcmira setup` (20 detected coding agents, `--only`, `--copy`, `--dry-run`, `~/.agents/skills`) and `arcmira skills list [--paths]`, `sync` (SHA-256 checked, `--offline`), and `remove`.
+- Add `arcmira feedback` for terminal reports.
+- Sync 12 bundled skills from `arcmira/mcp` 0.10.29, adding `youtube-clipper` (behind rights confirmation).
 
 ## 0.6.3
 
