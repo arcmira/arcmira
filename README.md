@@ -87,7 +87,7 @@ Use `hits.chunks` directly for further analysis; the logging above is for inspec
 
 Learn how to [investigate a research question with YouTube video and podcast transcript search in our Guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search).
 
-Give your agent access to the latest indexed conversations, speaker-labeled Premium transcripts, and company alerts. The most up-to-date coverage is only available via paid plans, starting at $20/month. [Try Pro free for 7 days at no risk.](https://arcmira.com/pricing) Put Arcmira to work on a real research question, then keep it only if it earns a place in your research stack.
+The newest 30 days of indexed conversations, speaker-labeled Premium transcripts, and higher monthly limits require a paid plan starting at $20/month. See [Plans and pricing](https://arcmira.com/pricing).
 
 Not ready for a paid plan? [Tell us why and what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan). Feedback is free to give and helps us build what you want.
 
@@ -147,7 +147,7 @@ This creates a monitor and tracker in your account. Check each `attached` result
 | --- | --- |
 | Find a company, person, or show | `entities.resolve({ q, context })` |
 | Read mentions of an entity | `mentions.list({ entity_id })` |
-| Find a channel's sponsors | `channels.sponsors.list({ id: channel_id })` |
+| Find a channel's sponsors | `channels.sponsors.list({ channel_id })` |
 | Separate recommendations from paid mentions | `recommendations.list({ entity_id, class: "organic" })` |
 | Read alerts from a monitor | `monitors.alerts.list({ id: monitor_id })` |
 
@@ -163,17 +163,20 @@ Add "use arcmira" to any question to send it to Arcmira first.
 npx arcmira setup
 ```
 
-Setup supports Claude Code, Codex, Cursor, VS Code, Gemini CLI, and Claude Desktop. The [agent index](https://arcmira.com/llms.txt) links to current API and citation guidance.
+Setup detects 20 coding agents, including Claude Code, Codex, Grok Build (Cursor), VS Code, Gemini CLI, and Claude Desktop. The [agent index](https://arcmira.com/llms.txt) links to current API and citation guidance.
 
 ## Command line
 
 ```sh
 npx arcmira search "TSMC" --limit 5
 npx arcmira transcripts get dQw4w9WgXcQ
+npx arcmira feedback "Channel missing from index" --category missing --source-url https://www.youtube.com/@TBPN
 npx arcmira help
 ```
 
-[CLI commands and options](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line). The CLI sends no telemetry. It makes the requests you ask for and checks npm for updates.
+For optional local MP4 clipping up to 1080p on your own computer with open-source software (Apache-2.0), confirm you have the rights to the video first. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers. See [CLI commands and options](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line).
+
+The CLI sends no telemetry. It sends only the API requests you ask for, checks npm at most once a day for updates, fetches verified skill files during `arcmira setup` or `arcmira skills sync` (skipped with `--offline` or `ARCMIRA_OFFLINE=1`), searches docs on `arcmira docs <query>`, and runs local clip reads on your computer during `arcmira clip`.
 
 ## Reference
 

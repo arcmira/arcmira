@@ -2,11 +2,13 @@
 
 ## 0.6.4
 
-- Add optional open-source `arcmira clip` (Apache-2.0) to cut MP4s up to 1080p on your computer. Arcmira servers never fetch video.
-- `-o` cuts frame-exact, `--fast` copies from the nearest keyframe, and `--studio` pairs Clip Studio (`src=cli`) on `127.0.0.1:47891` or a free loopback port. `arcmira clip serve` runs in the foreground; `arcmira clip doctor` checks setup.
-- Add `arcmira setup` (20 detected coding agents, `--only`, `--copy`, `--dry-run`, `~/.agents/skills`) and `arcmira skills list [--paths]`, `sync` (SHA-256 checked, `--offline`), and `remove`.
-- Add `arcmira feedback` for terminal reports.
-- Sync 12 bundled skills from `arcmira/mcp` 0.10.29, adding `youtube-clipper` (behind rights confirmation).
+The CLI now cuts YouTube clips up to 1080p on your own computer with optional open-source software (Apache-2.0), connects 20 coding agents in one command, and sends feedback from the terminal. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers.
+
+- **Local clipping** Cut a YouTube moment to an MP4 up to 1080p on your own computer, pair it with Clip Studio, or check local dependencies. Cuts are frame-exact, or use `--fast` for the nearest keyframe. Confirm you have the rights to the video first.
+- **Agent setup** Connect the MCP server and one shared `~/.agents/skills` folder across 20 coding agents in one command, with dry-run preview and file-copy support.
+- **Skills** List, sync, and remove installed skills.
+- **Feedback** Report a missing source, wrong result, or broken workflow from your terminal.
+- **Bundled skills** Synced all 12 skills from `arcmira/mcp` 0.10.29, splitting Clip Studio links from optional local clipping.
 
 ## 0.6.3
 

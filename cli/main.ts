@@ -1752,7 +1752,7 @@ const COMMANDS: Record<string, Command> = {
         positionals: "any",
         needsKey: false,
         options: {
-            start: { type: "string", help: "Start timestamp in seconds, MM:SS or HH:MM:SS." }, end: { type: "string", help: "End timestamp." }, output: { type: "string", short: "o", help: "Write an MP4 to this path." }, quality: { type: "string", oneOf: ["1080p", "720p", "360p"], help: "Requested quality." }, exact: { type: "boolean", help: "Trim exact frame boundaries (default when saving with -o)." }, fast: { type: "boolean", help: "Keyframe-aligned stream-copy without trimming boundary frames." }, studio: { type: "boolean", help: "Open Clip Studio and prewarm its local window." }, port: { type: "string", help: "Loopback port." }, host: { type: "string", help: "Serve host. Must be 127.0.0.1." }, "studio-origin": { type: "string", help: "Clip Studio origin." }, "no-open": { type: "boolean", help: "Do not open a browser." }, "no-skills": { type: "boolean", help: "Skip first-run skills prompt." }, json: { type: "boolean", help: "Print JSON." },
+            start: { type: "string", help: "Start timestamp in seconds, MM:SS or HH:MM:SS." }, end: { type: "string", help: "End timestamp." }, output: { type: "string", short: "o", help: "Write an MP4 to this path." }, quality: { type: "string", oneOf: ["1080p", "720p", "360p"], help: "Requested quality." }, exact: { type: "boolean", help: "Trim exact frame boundaries (default when saving with -o)." }, fast: { type: "boolean", help: "Keyframe-aligned stream-copy without trimming boundary frames." }, studio: { type: "boolean", help: "Open this moment in Clip Studio paired with Local Engine." }, port: { type: "string", help: "Loopback port." }, host: { type: "string", help: "Serve host. Must be 127.0.0.1." }, "studio-origin": { type: "string", help: "Clip Studio origin." }, "no-open": { type: "boolean", help: "Do not open a browser." }, "no-skills": { type: "boolean", help: "Skip first-run skills prompt." }, json: { type: "boolean", help: "Print JSON." },
         },
         run: async ({ positionals, values }) => (await import("./clip/index.js")).runClip(positionals, values),
         print: (r: any) => {
@@ -1764,8 +1764,7 @@ const COMMANDS: Record<string, Command> = {
             if (r.studio) {
                 console.log(`${c.green("✓")} ${c.bold("Arcmira Clip Studio ready")}`);
                 console.log(`  ${c.cyan(r.url)}`);
-                const prewarmText = r.prewarm ? `${r.quality} · prewarming ${clipClock(r.prewarm.start)}–${clipClock(r.prewarm.end)}` : r.quality;
-                console.log(`  ${c.dim("Engine:")} http://127.0.0.1:${r.port} ${c.dim(`(${prewarmText})`)}`);
+                console.log(`  ${c.dim("Engine:")} http://127.0.0.1:${r.port} ${c.dim(`(${r.quality})`)}`);
                 if (!r.reused) console.log(`  ${c.dim("Press Ctrl+C to stop local engine.")}`);
                 return;
             }

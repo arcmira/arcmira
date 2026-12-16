@@ -4,9 +4,9 @@ import { rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createClipServer } from "./server";
-import { hasFfmpeg, makeClip, prewarm, shutdownClipEngine } from "./engine";
+import { hasFfmpeg, makeClip, shutdownClipEngine } from "./engine";
 import { closeHttpPools, httpRequest } from "./http";
-import { formatPrewarmWindow, parseQuality, parseTimestamp, parseVideoId, studioWindow, validateWindow } from "./parse";
+import { parseQuality, parseTimestamp, parseVideoId, validateWindow } from "./parse";
 import { detectYtDlp } from "./resolver";
 import type { Quality } from "./types";
 
@@ -159,43 +159,22 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         if (!Number.isInteger(requestedPort) || requestedPort < 0 || requestedPort > 65535) {
             throw new Error(`invalid port: ${values.port}`);
         }
-        const padded = studioWindow(win.start, win.end);
         const origin = String(values["studio-origin"] ?? process.env.ARCMIRA_STUDIO_ORIGIN ?? "https://arcmira.com").replace(/\/+$/, "");
 
         const existing = requestedPort !== 0 ? await probeRunningDaemon(requestedPort) : { running: false, port: requestedPort };
         if (existing.running) {
             const target = `${origin}/watch?v=${id}&clip=1&start=${win.start}&end=${win.end}&clipEngine=local&clipPort=${existing.port}&src=cli`;
-            // Trigger prewarm on the running daemon (returns 202 in ~1ms) and open browser immediately.
             if (!values["no-open"]) openBrowser(target);
-            await httpRequest(
-                `http://127.0.0.1:${existing.port}/prewarm?v=${encodeURIComponent(id)}&start=${padded.start}&end=${padded.end}&quality=${quality}`,
-                { timeoutMs: 1_000, retries: 0 },
-            ).catch(() => {});
             closeHttpPools();
-            return { ok: true, videoId: id, start: win.start, end: win.end, quality, port: existing.port, url: target, reused: true, studio: true, prewarm: padded };
+            return { ok: true, videoId: id, start: win.start, end: win.end, quality, port: existing.port, url: target, reused: true, studio: true };
         }
 
-        // Start prewarming the padded window BEFORE opening the browser so network I/O overlaps Chrome boot!
-        const prewarmStart = performance.now();
-        const prewarmJob = prewarm({ videoId: id, start: padded.start, end: padded.end, quality, mode: "window" });
         const bound = await listenWithFallback(requestedPort, "127.0.0.1", true);
         (globalThis as Record<string, unknown>).__arcmiraClipKeepAlive = true;
         installShutdownHandlers(bound.server);
 
         const target = `${origin}/watch?v=${id}&clip=1&start=${win.start}&end=${win.end}&clipEngine=local&clipPort=${bound.port}&src=cli`;
         if (!values["no-open"]) openBrowser(target);
-
-        if (!values.json && process.stdout.isTTY) {
-            const useColor = !process.env.NO_COLOR;
-            const green = (s: string) => (useColor ? `\x1b[32m${s}\x1b[0m` : s);
-            const dim = (s: string) => (useColor ? `\x1b[2m${s}\x1b[0m` : s);
-            void prewarmJob.then((res) => {
-                if (!res.ok) return;
-                const sec = ((performance.now() - prewarmStart) / 1000).toFixed(1);
-                const range = formatPrewarmWindow(padded, res);
-                process.stdout.write(`${green("✓")} Prewarmed ${quality} window (${range}) ${dim(`in ${sec}s`)}\n`);
-            });
-        }
 
         const result: Record<string, unknown> = {
             ok: true,
@@ -207,7 +186,6 @@ export async function runClip(positionals: string[], values: Record<string, unkn
             url: target,
             reused: false,
             studio: true,
-            prewarm: padded,
         };
         Object.defineProperty(result, "server", { value: bound.server, enumerable: false });
         return result;
@@ -225,6 +203,9 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         : undefined;
     const started = performance.now();
 
+    if (!values.json) {
+        process.stderr.write("You need the rights to download, cut or reuse this video. Arcmira finds the moment and gives you the link and the seconds. It grants no rights to the video.\n");
+    }
     const useExact = values.fast ? false : Boolean(values.exact ?? values.output);
     try {
         const clip = await makeClip({ videoId: id, start: win.start, end: win.end, quality, exact: useExact, mode: "clip", onProgress });

@@ -327,9 +327,9 @@ test("bundled skill frontmatters enforce public-clean leak guard, routing trigge
         byName.set(dir, desc);
     }
     assert.match(byName.get("youtube-transcript-search"), /youtube.*transcript/i);
-    assert.match(byName.get("youtube-clipper"), /up to 1080p MP4/i);
-    assert.match(byName.get("youtube-clipper"), /arcmira clip/i);
-    assert.doesNotMatch(byName.get("youtube-clipper"), /sidx|byte-range|download any/i);
+    assert.match(byName.get("youtube-clipper"), /MP4 up to 1080p/i);
+    assert.match(byName.get("youtube-clipper"), /optional open-source software/i);
+    assert.doesNotMatch(byName.get("youtube-clipper"), /with arcmira clip|open-source arcmira clip|sidx|byte-range|download any/i);
     assert.match(byName.get("youtube-clip-finder"), /Clip Studio on arcmira\.com/i);
     assert.match(byName.get("sponsor-research"), /ad-read counts/i);
     const coreSkill = readFileSync(join(skillsDir, "arcmira", "SKILL.md"), "utf8");

@@ -14,7 +14,7 @@ npm install arcmira
 
 We prefer [pnpm](https://pnpm.io) as our JavaScript package manager (`pnpm add arcmira`). [Bun](https://bun.sh) is also great (`bun add arcmira`).
 
-To give your coding agent Arcmira, run setup. It finds Claude Code, Codex, Cursor, VS Code, Gemini CLI and Claude Desktop, adds the [Arcmira MCP server](https://github.com/arcmira/mcp) to each, installs the Arcmira skills, and turns updates on. Arcmira ships changes weekly, so keep them on:
+To give your coding agent Arcmira, run setup. It detects 20 coding agents, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, and Claude Desktop, adds the [Arcmira MCP server](https://github.com/arcmira/mcp) to each, links the shared `~/.agents/skills` folder, and turns updates on. Arcmira ships changes weekly, so keep them on:
 
 ```sh
 npx arcmira setup --dry-run   # print what would change
@@ -218,7 +218,7 @@ ARCMIRA_AFTER="$(node -e '
 arcmira search "GPU financing" --after "$ARCMIRA_AFTER" --limit 20 --json
 ```
 
-Give your agent access to the latest indexed conversations, speaker-labeled Premium transcripts, and company alerts. The most up-to-date coverage is only available via paid plans, starting at $20/month. [Try Pro free for 7 days at no risk.](https://arcmira.com/pricing) Put Arcmira to work on a real research question, then keep it only if it earns a place in your research stack.
+The newest 30 days of indexed conversations, speaker-labeled Premium transcripts, and higher monthly limits require a paid plan starting at $20/month. See [Plans and pricing](https://arcmira.com/pricing).
 
 Not ready for a paid plan? [Tell us why and what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan). Feedback is free to give and helps us build what you want.
 
@@ -647,29 +647,29 @@ npx arcmira follow PlanetScale --type org --monitor MONITOR_ID
 
 ### Setup
 
-`arcmira setup` connects `https://mcp.arcmira.com/mcp` and installs the Arcmira skills in each agent it finds: `arcmira` (the client reference) plus one skill per task (`sponsor-research`, `company-watch`, `find-quotes`, `person-research`, `compare-shows`).
+`arcmira setup` detects 20 coding agents, connects `https://mcp.arcmira.com/mcp`, and links all 12 Arcmira skills (`arcmira` plus 11 task skills covering search, quotes, research, monitoring, and clips) from one shared `~/.agents/skills` folder. Examples from the 20 detected agents:
 
 | Agent | MCP server | Skills | Updates |
 | --- | --- | --- | --- |
 | Claude Code | the `arcmira` plugin: `claude plugin marketplace add arcmira/mcp`, `claude plugin install arcmira@arcmira` | in the plugin | auto-update on: `autoUpdate: true` on `extraKnownMarketplaces.arcmira` in `~/.claude/settings.json` |
-| Codex | `codex mcp add arcmira --url ...` | `~/.agents/skills/<name>/SKILL.md` | refreshed by a newer `arcmira` |
-| Cursor | `~/.cursor/mcp.json` | `~/.cursor/skills/<name>/SKILL.md` | refreshed by a newer `arcmira` |
-| VS Code | the user profile's `mcp.json` | `~/.copilot/skills/<name>/SKILL.md` | refreshed by a newer `arcmira` |
-| Gemini CLI | `~/.gemini/settings.json` | `~/.gemini/skills/<name>/SKILL.md` | refreshed by a newer `arcmira` |
+| Codex | `codex mcp add arcmira --url ...` | `~/.agents/skills/<name>/SKILL.md` | `arcmira skills sync` or a newer `arcmira` |
+| Grok Build (Cursor) | `~/.cursor/mcp.json` | `~/.cursor/skills/<name>/SKILL.md` | `arcmira skills sync` or a newer `arcmira` |
+| VS Code | the user profile's `mcp.json` | `~/.copilot/skills/<name>/SKILL.md` | `arcmira skills sync` or a newer `arcmira` |
+| Gemini CLI | `~/.gemini/settings.json` | `~/.gemini/skills/<name>/SKILL.md` | `arcmira skills sync` or a newer `arcmira` |
 | Claude Desktop | printed steps (Customize, then Connectors) | printed steps (a skill upload) | the connector is remote |
 
 - Idempotent: an agent that already has the server is left alone, and a second run prints `unchanged` for every line.
-- `--auth oauth` (default) leaves sign-in to each agent, in the browser. `--auth key` sends the key in use as a bearer header instead; Codex reads it from `ARCMIRA_API_KEY`. The key is never printed. With `--auth key`, Claude Code gets `claude mcp add --header ...` and skill copies instead of the plugin, because a plugin's server entry cannot carry your key.
+- `--auth oauth` (default) leaves sign-in to each agent, in the browser. `--auth key` sends the key in use as a bearer header instead; Codex reads it from `ARCMIRA_API_KEY`. The key is never printed. With `--auth key`, Claude Code gets `claude mcp add --header ...` and linked skills (or copies with `--copy`) instead of the plugin, because a plugin's server entry cannot carry your key.
 - `--only <agent>` (repeatable) limits the run, `--dry-run` changes nothing, `--yes` skips the confirmation. Without a key and at a terminal, setup offers the `arcmira login` email flow first.
 - A JSON config that is not plain JSON (comments, trailing commas) is not rewritten; setup prints the entry to add by hand.
 
 ### Updates
 
-Arcmira changes weekly. Three parts keep you current:
+Arcmira ships updates weekly. Three parts keep you current:
 
-- **The MCP server** is remote. Every client fetches its tools and instructions on connect, and `describe` returns the reference from the server on every call, so the MCP server alone is always current.
-- **The Claude Code plugin** updates in the background once auto-update is on. `arcmira setup` turns it on. By hand: run `/plugin`, open **Marketplaces**, pick `arcmira`, and choose **Enable auto-update**. Update now: `claude plugin update arcmira@arcmira`.
-- **Skill copies and this CLI.** `arcmira setup` and `arcmira skills sync` fetch the latest verified skills manifest (with SHA-256 verification and automatic offline fallback to bundled skills; set `ARCMIRA_OFFLINE=1` or pass `--offline` to skip remote sync). `arcmira` also checks npm for a newer version at most once a day and prints one line when there is one (`ARCMIRA_NO_UPDATE_CHECK=1` or `CI` turns the check off). Update with `npm i -g arcmira@latest`. The first command the new version runs rewrites every skill directory setup used (recorded in `~/.config/arcmira/setup.json`), adding skills that are new in that version.
+- **MCP server** Runs remotely, so every client loads fresh tools and `arcmira_describe` references on connect.
+- **Claude Code plugin** Updates in the background once `arcmira setup` turns auto-update on. Run `claude plugin update arcmira@arcmira` to update immediately.
+- **CLI and skills** `arcmira setup` and `arcmira skills sync` pull the latest SHA-256 verified skills and fall back to bundled copies offline (`--offline` or `ARCMIRA_OFFLINE=1`). Update the CLI with `npm i -g arcmira@latest`, and the next command refreshes every configured skills folder.
 
 `arcmira examples` prints worked tasks: resolve a name, check the row, then filter by its id.
 
@@ -689,6 +689,12 @@ Data commands (they mirror the MCP client; filters take ids, arcmira resolve fin
   arcmira occurrences --channel ...   ranked counts of the entities a set of channels or videos mention
   arcmira status [UC id]              your account and plan, or a channel's coverage
 
+Clip locally
+  arcmira clip <video> --start T --end T -o FILE   cut an MP4 up to 1080p, frame-exact; --fast cuts on the nearest keyframe
+  arcmira clip <video> --start T --end T --studio  open the moment in Clip Studio paired with Local Engine
+  arcmira clip serve                               keep Local Engine running in the foreground
+  arcmira clip doctor                              check ffmpeg and local setup
+
 Follow and alert (these change the account)
   arcmira trackers create <name> --type T --monitor ID   follow an exact name in a monitor; --type person, organization (or org), product, topic, or channel with a UC id
   arcmira trackers list                     every followed name
@@ -706,7 +712,7 @@ Aliases
 
 Account
   arcmira setup [--only agent]        connect the MCP server and skills to your coding agents, updates on
-  arcmira skills <list|sync|remove>   list, sync, or remove Arcmira skills in the canonical store
+  arcmira skills <list|sync|remove>   list, sync, or remove Arcmira skills in your shared skills folder
   arcmira login [email] [--code N] [--key arc_sk_...]
   arcmira logout
   arcmira whoami                      the account the key spends and your role there, key id and label, plan, scopes, rate limit, credits, and where the key came from
@@ -730,6 +736,8 @@ Also: arcmira help [command], --help, --version
 
 Reads take ids. `--entity`, `--about`, `--by` and every entity positional take an `ent_` id; `--channel` and every channel positional take a YouTube channel id (`UC` plus 22 characters). A name or `@handle` there exits 2 before any request, with the `arcmira resolve` command that finds the id. Follows are the one place a name belongs: `arcmira follow Ramp --type org --monitor <monitor-id>` watches the exact name in that monitor, matched case-insensitively in newly analyzed media, and works before Arcmira has indexed it. A channel is followed by its UC id.
 
+Local clipping is optional open-source software (Apache-2.0) that runs on your own computer. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers. Confirm you have the rights to the video first.
+
 Every dated command takes `--after` (inclusive) and `--before` (exclusive), as a date or an ISO 8601 datetime with an offset, read in UTC. September is `--after 2026-09-01 --before 2026-10-01`.
 
 `arcmira transcripts get <video> --quality premium` is one read. When your account does not own the transcript, the read starts transcribing it, using credits from your plan and then your on-demand budget, and exits 4 while it transcribes, naming the minutes left on stderr. Run the same command again later: it reads the same job and never uses credits twice. When the last transcription failed it exits 1 and names the error; add `--retry` to transcribe it again, which uses credits again. A read your plan and budget cannot cover exits 1 and prints the quote. With `--json` the API body is still printed on stdout, so `arcmira transcripts get X --quality premium --json | jq` fails on the exit code under `set -o pipefail`.
@@ -741,10 +749,10 @@ Every dated command takes `--after` (inclusive) and `--before` (exclusive), as a
 - Errors: every API error names its `request_id` (quote it to support). A 401 adds `try: arcmira login`.
 - Paging: `mentions`, `recommendations` and `episodes` take `--cursor`; the next page's command is printed on stderr, and `next_cursor` is in `--json`. `arcmira api --paginate` follows every page.
 - Exit codes: 0 ok, 1 an API or network error (the message names the code, any unlock link, and the quote on a priced refusal), 2 a usage error (bad input, a name where an id belongs, no key, a command or flag not available yet or retired), 4 Premium is still transcribing (run the same command again later). Input is checked before any request. Exit 3 is retired.
-- Writes (`trackers create`, `monitors create|update|add|attach`) send a fresh `Idempotency-Key`, so the CLI's one retry never applies a write twice.
-- Reserved flags: `--dry-run`, `--force`, `-y`/`--yes`, `--profile` and `--jq` exit 2 in this version outside `arcmira setup`; their names are held for write commands to come.
+- Writes (`trackers create`, `monitors create|update|add|attach`, `feedback`) send a fresh `Idempotency-Key`, so the CLI's one retry never applies a write twice.
+- Reserved flags: `--dry-run`, `--force`, `-y`/`--yes`, `--profile` and `--jq` exit 2 in this version outside `arcmira setup` and `arcmira skills remove --yes`; their names are held for write commands to come.
 - Requests carry `User-Agent: arcmira-cli/<version>`. The SDK used on its own sends `arcmira/<version>`.
-- Telemetry: none. The CLI sends only the API requests you ask for, plus a docs search when you run `arcmira docs <query>`.
+- Telemetry: none. The CLI sends only the API requests you ask for, checks npm at most once a day for updates, fetches verified skill files during `arcmira setup` or `arcmira skills sync` (skipped with `--offline` or `ARCMIRA_OFFLINE=1`), searches docs on `arcmira docs <query>`, and runs local clip reads on your computer during `arcmira clip`.
 - Environment: `ARCMIRA_API_KEY`, `ARCMIRA_BASE_URL` (API origin), `ARCMIRA_DOCS_URL` (docs origin, for tests), `ARCMIRA_OFFLINE` (skip remote skills manifest sync), `XDG_CONFIG_HOME`, `NO_COLOR`.
 
 `arcmira <command> --help` lists each option with examples. `scripts/cli-audit/conformance.mjs` scores every command against a local fake of the API.

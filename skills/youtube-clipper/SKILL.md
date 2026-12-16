@@ -1,6 +1,6 @@
 ---
 name: youtube-clipper
-description: "Clip bounded moments from a YouTube video as up to 1080p MP4 with arcmira clip, or open them in Arcmira Clip Studio."
+description: "Clip a YouTube moment in Arcmira Clip Studio, or cut an MP4 up to 1080p on your own computer with optional open-source software once you confirm rights."
 ---
 
 # Clip a YouTube moment
@@ -10,7 +10,7 @@ Turns a video and its start and end into a Clip Studio link or a local MP4 (up t
 ## Inputs
 
 - `<videoId>`: the 11-character id in a youtube.com or youtu.be link.
-- `<start>` and `<end>`: whole seconds (`120`), tenths (`120.4`), or `MM:SS` (`2:00.4`, or `H:MM:SS`) from the start of the video. Clip Studio URLs take seconds (`120` or `120.4`); `arcmira clip` accepts seconds or `MM:SS`.
+- `<start>` and `<end>`: whole seconds (`120`), tenths (`120.4`), or `MM:SS` (`2:00.4`, or `H:MM:SS`) from the start of the video. Clip Studio URLs take seconds (`120` or `120.4`); `arcmira clip` accepts seconds, `MM:SS`, or `H:MM:SS`.
 
 ## In the browser
 
@@ -20,7 +20,7 @@ Turns a video and its start and end into a Clip Studio link or a local MP4 (up t
 
 1. Say this line first, word for word, and go on only once the user confirms they have the rights: "You need the rights to download, cut or reuse this video. Arcmira finds the moment and gives you the link and the seconds. It grants no rights to the video."
 2. A local MP4 (up to 1080p): `arcmira clip <videoId> --start <start> --end <end> -o clip.mp4`
-3. Clip Studio on the local engine (up to 1080p), with a track timeline in the browser: `arcmira clip <videoId> --start <start> --end <end> --studio`
+3. Clip Studio paired with Local Engine (up to 1080p), with a track timeline in the browser: `arcmira clip <videoId> --start <start> --end <end> --studio`
 4. Run a command only when the user asks; otherwise print it. If `arcmira` is missing or has no `clip` command: `npm install -g arcmira@latest`.
 
 ## Traps

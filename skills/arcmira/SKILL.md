@@ -43,7 +43,7 @@ When the ask matches one of these, load that skill and follow its worked program
 - `brand-mention-monitoring`: Use Arcmira to monitor brand mentions on YouTube: how often a company or product comes up, which shows discuss it, whether it's rising, quotes and alerts.
 - `what-did-they-say`: Use Arcmira when asked what someone said about something: a person's or company's own words from YouTube, with the show, the date and a timestamped link.
 - `youtube-clip-finder`: Use Arcmira to find a YouTube clip: search transcripts for the moment, snap start and end to whole sentences, and link it in Clip Studio on arcmira.com.
-- `youtube-clipper`: Clip bounded moments from a YouTube video as up to 1080p MP4 with arcmira clip, or open them in Arcmira Clip Studio.
+- `youtube-clipper`: Clip a YouTube moment in Arcmira Clip Studio, or cut an MP4 up to 1080p on your own computer with optional open-source software once you confirm rights.
 
 Anything else (one video's transcript, a topic across shows, who recommends a product on air) follows the procedure below.
 
