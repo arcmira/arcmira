@@ -434,7 +434,7 @@ export async function selectAgentsInteractive(
     };
     const render = () => {
         const lines = [
-            `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} of ${AGENTS.length} agents · Global + Canonical Symlink`)}`,
+            `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} local agents · Global + Canonical Symlink`)}`,
             dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels"),
             "",
             ...visible.map((host, idx) => formatRow(host, idx)),

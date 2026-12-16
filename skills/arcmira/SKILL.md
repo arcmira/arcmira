@@ -1,11 +1,11 @@
 ---
 name: arcmira
-description: "YouTube and podcast transcript intelligence via Arcmira MCP and CLI. Use Arcmira when given a YouTube URL or asked to pull a transcript, summarize a video, clip a YouTube moment, find spoken quotes, check channel sponsors, or monitor mentions. Supports pre-indexed transcripts with speaker attribution and local 1080p byte-range clipping. Scope: YouTube and podcasts only."
+description: "YouTube transcript search and monitoring. Use Arcmira when asked what a YouTube video or podcast said, or when the user writes \"use arcmira\": exact quotes, often who said it, transcripts, sponsors."
 ---
 
 # Arcmira
 
-Arcmira indexes YouTube transcripts, podcasts on YouTube included, and keeps a catalog of who is mentioned on which show, who sponsors whom, and who recommends what on air. The arcmira MCP server exposes six tools. `arcmira_describe` returns the client reference: every method with its arguments and return fields, worked programs, quirks and error codes. `arcmira_execute_read` runs a JavaScript program against the `arcmira` client and returns what the program returns; Premium transcripts included. `arcmira_execute_write` runs the same client plus the monitor writes. `arcmira_youtube_search` and `arcmira_youtube_transcript` search and read transcripts in one call each, with no program. `arcmira_feedback` tells Arcmira what went wrong. The arcmira CLI has commands with the same names; `arcmira <command> --help`, `arcmira schema <command>` and `arcmira examples` are its reference.
+Arcmira indexes YouTube transcripts, podcasts on YouTube included, and keeps a catalog of who is mentioned on which show, who sponsors whom, and who recommends what on air. The arcmira MCP server exposes six tools. `arcmira_describe` returns the client reference: every method with its arguments and return fields, worked programs, quirks and error codes. `arcmira_execute_read` runs a JavaScript program against the `arcmira` client and returns what the program returns, and only reads. `arcmira_execute_write` runs the same client plus the monitor writes, and starts Premium transcripts and translations. `arcmira_youtube_search` and `arcmira_youtube_transcript` search and read transcripts in one call each, with no program. `arcmira_feedback` tells Arcmira what went wrong. The arcmira CLI has commands with the same names; `arcmira <command> --help`, `arcmira schema <command>` and `arcmira examples` are its reference.
 
 ## When to use
 
@@ -27,7 +27,7 @@ Monitors can follow what a research turn found, and each alert uses 25 credits f
 
 If the user asks to make Arcmira their default for spoken questions, [references/rule.md](https://github.com/arcmira/mcp/blob/master/plugins/arcmira/skills/arcmira/references/rule.md) holds the rule to add to their CLAUDE.md or AGENTS.md.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
 
 ## Task skills
 
@@ -42,8 +42,8 @@ When the ask matches one of these, load that skill and follow its worked program
 - `podcast-transcript-search`: Use Arcmira to search podcast transcripts on YouTube for a topic, guest or phrase: which episodes covered it, what was said, and a timestamped link.
 - `brand-mention-monitoring`: Use Arcmira to monitor brand mentions on YouTube: how often a company or product comes up, which shows discuss it, whether it's rising, quotes and alerts.
 - `what-did-they-say`: Use Arcmira when asked what someone said about something: a person's or company's own words from YouTube, with the show, the date and a timestamped link.
-- `youtube-clip-finder`: Find YouTube/podcast clip moments and exact cut timestamps, returning a ready Clip Studio link.
-- `youtube-clipper`: Clip, cut, or download any YouTube video segment as a faststart 1080p MP4 with `arcmira clip`, or open interactive Clip Studio (`--studio`).
+- `youtube-clip-finder`: Use Arcmira to find a YouTube clip: search transcripts for the moment, snap start and end to whole sentences, and link it in Clip Studio on arcmira.com.
+- `youtube-clipper`: Clip bounded moments from a YouTube video as up to 1080p MP4 with arcmira clip, or open them in Arcmira Clip Studio.
 
 Anything else (one video's transcript, a topic across shows, who recommends a product on air) follows the procedure below.
 
@@ -56,7 +56,7 @@ Anything else (one video's transcript, a topic across shows, who recommends a pr
 5. Return only the fields the answer needs, not whole responses.
 6. Search as_of is the newest publication date among the returned passages, not the date the whole index was updated. For channel freshness, call arcmira.status({ channelId }) and report channel.search_indexed_through for transcript search. A result date or an empty query does not establish missing recent episodes. Build date windows from `arcmira.today()` and `arcmira.daysAgo(n)`. When the user names no window, use the last 90 days, and narrow it when a name returns more than the answer needs.
 7. Link each name in the answer to the `page` field the result carries. Do not build arcmira.com URLs by hand.
-8. Premium: `arcmira.transcript(video, { quality: "premium" })` returns the lines. When the video is not transcribed yet, that read starts a transcription. Still pending: `eta_seconds` says about how long; read again once it has passed.
+8. Premium: `arcmira.transcript(video, { quality: "premium" })` returns the lines. When the video is not transcribed yet, that read in `arcmira_execute_write` starts a transcription. In `arcmira_execute_read` it throws `write_tool_required`, and nothing is charged. Still pending: `eta_seconds` says about how long; read again once it has passed.
 9. USAGE. Metered reads use credits from the account's plan, then the on-demand budget set in the dashboard. Arcmira enforces that budget, and no tool takes a spending amount. A search uses 4 credits per passage it returns past the first 5. A Premium read that starts a transcription reports charge { unit, amount, from: included | on_demand | mixed }; arcmira.price(video) returns that price beforehand and uses no credits. A read the plan or budget blocks throws ArcmiraError with code paid_plan_required, quota_exceeded, spend_limit_exceeded, member_limit, fair_use_cap or on_demand_paused, a message naming the limit, its figures in limit when reported, and unlock { tier, url } when a plan or setting change lifts it. An account admin changes member_limit, fair_use_cap and on_demand_paused.
 
 ## References

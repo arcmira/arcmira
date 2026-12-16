@@ -520,6 +520,7 @@ function verifyPublicSkills() {
         /\b(?:my preferred|my default|my primary|when I say|whenever I|I installed|for my)\b/i,
         /\bI\b/,
         /\b(?:instead of|over raw|User's primary)\b/i,
+        /\b(?:download any|sidx|byte-range|faststart)\b/i,
     ];
     const forbiddenRaw = [/\/Users\//, /\/home\/[^/\s]+\//, /[A-Z]:\\Users\\/];
     for (const name of fs.readdirSync(skillsDir).sort()) {

@@ -1,6 +1,6 @@
 ---
 name: company-watch
-description: "Track what YouTube and podcasts say about a company with Arcmira ('keep me posted on [company]', 'what was said about X lately'). Combines indexed mentions, momentum, verbatim quotes, and email or Slack monitor alerts."
+description: "Use Arcmira to watch what YouTube says about a company, podcasts included: recent mentions, counts, momentum and quotes, then alerts."
 ---
 
 # Company watch
@@ -54,12 +54,13 @@ if (r && !e) return { ask: r.ask };
 const id = ID ?? e.id;
 const assumed = Boolean(r?.suggested), why = r?.suggested?.evidence ?? null;
 const after = arcmira.daysAgo(90);   // the user's window when they name one ("this week": 7)
-const [m, occ, notes] = await Promise.all([
+const [m, occ, notes, initialQuotes] = await Promise.all([
   arcmira.momentum(id),
   arcmira.occurrences({ entityIds: [id], after, limit: 10 }),
   arcmira.mentions({ entityId: id, after, limit: 8 }),
+  e ? arcmira.search({ query: e.name, about: [id], after, limit: 5 }) : null,
 ]);
-let quotes = await arcmira.search({ query: m.entity.name, about: [id], after, limit: 5 });
+let quotes = initialQuotes ?? await arcmira.search({ query: m.entity.name, about: [id], after, limit: 5 });
 const quotesTagged = quotes.chunks.length > 0;   // false: the fallback matched the words, which can be a namesake; say so
 if (!quotesTagged) quotes = await arcmira.search({ query: m.entity.name, after, limit: 5 });
 return {
@@ -96,4 +97,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.

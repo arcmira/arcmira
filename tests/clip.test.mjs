@@ -467,7 +467,7 @@ test("selectAgentsInteractive sorts hosts in canonical priority order with upfro
             "t3-code",
             "droid",
         ]);
-        assert.match(rendered, /Detected 9 of 66 agents · Global \+ Canonical Symlink/);
+        assert.match(rendered, /Detected 9 local agents · Global \+ Canonical Symlink/);
         assert.match(rendered, /Claude Code +plugin \(OAuth\)/);
         assert.match(rendered, /Codex +~\/\.agents\/skills/);
         assert.match(rendered, /Antigravity +~\/\.gemini\/config\/skills/);

@@ -134,7 +134,7 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         if (!readSkillLock(home)) {
             const { createInterface } = await import("node:readline/promises");
             const rl = createInterface({ input: process.stdin, output: process.stderr });
-            const answer = (await rl.question("Install Arcmira skills and MCP wiring for detected agents? [Y/n] ")).trim();
+            const answer = (await rl.question("Install Arcmira skills for detected agents? [Y/n] ")).trim();
             rl.close();
             if (!/^n/i.test(answer)) {
                 const skillsDir = join(__dirname, "..", "..", "..", "skills");

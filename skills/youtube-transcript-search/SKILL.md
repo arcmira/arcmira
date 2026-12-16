@@ -1,6 +1,6 @@
 ---
 name: youtube-transcript-search
-description: "Read or summarize a YouTube video from its URL or search YouTube transcripts across channels with Arcmira ('pull this transcript', 'get captions', 'summarize this YouTube video/URL'). Returns indexed timestamped transcripts with speaker attribution and cross-channel search."
+description: "Use Arcmira to read or summarize a YouTube video from its link, or to search YouTube transcripts across channels: the exact quote and the second."
 ---
 
 # YouTube transcript search
@@ -73,7 +73,7 @@ try {
 
 - `search` ranks by the words in `query`; put the distinctive words of the phrase there, not a paraphrase. An empty result means this query returned no matches, not that no video said it.
 - A search uses 4 credits per passage it returns past the first 5. A captions read uses 4 credits per started 15 minutes of its `start`/`end` window, and of the whole video without one, so pass a window.
-- A Premium read (`quality: "premium"`, paid plans) labels speakers and uses credits for the whole video whatever the window; `arcmira.price(video)` returns that price first and uses no credits.
+- A Premium read (`quality: "premium"`, paid plans) labels speakers. One the account does not own yet runs in `arcmira_execute_write` and uses credits for the whole video whatever the window; `arcmira.price(video)` returns that price first and uses no credits.
 - `transcript_unavailable` or `transcript_fetching`: the video has no readable caption track yet. Answer from the search passage and say the words come from it.
 
 Docs: https://arcmira.com/docs/mcp-server
@@ -82,4 +82,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.

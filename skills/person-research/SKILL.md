@@ -1,6 +1,6 @@
 ---
 name: person-research
-description: "Research a person from spoken appearances on YouTube and podcasts with Arcmira ('prep for interview with [person]', 'appearances and quotes'). Queries speaker-resolved transcripts for their own words, timestamps, and shows that discuss them."
+description: "Use Arcmira to research a person from what they said on YouTube: appearances, their own words with timestamps, who discusses them. For interview prep."
 ---
 
 # Person research
@@ -42,12 +42,13 @@ const e = r && (r.best ?? r.suggested);
 if (r && !e) return { ask: r.ask };
 const id = ID ?? e.id;
 const assumed = Boolean(r?.suggested), why = r?.suggested?.evidence ?? null;
-const [m, rows, own] = await Promise.all([
+const [m, rows, own, initialAbout] = await Promise.all([
   arcmira.momentum(id),
   arcmira.mentions({ entityId: id, mode: "appearances", after: arcmira.daysAgo(90), limit: 40 }),
   arcmira.search({ query: "AI", speakerIds: [id], after: arcmira.daysAgo(180), limit: 5 }),
+  e ? arcmira.search({ query: e.name, about: [id], after: arcmira.daysAgo(90), limit: 3 }) : null,
 ]);
-const about = await arcmira.search({ query: m.entity.name, about: [id], after: arcmira.daysAgo(90), limit: 3 });
+const about = initialAbout ?? await arcmira.search({ query: m.entity.name, about: [id], after: arcmira.daysAgo(90), limit: 3 });
 const appeared = new Map();
 for (const x of rows.mentions) appeared.set(x.media.video_id, { show: x.media.source_channel?.name ?? null, episode: x.media.title, date: x.media.published_at });
 let fromAppearance = null;   // no speaker-tagged chunks: read their newest appearance instead
@@ -93,4 +94,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.

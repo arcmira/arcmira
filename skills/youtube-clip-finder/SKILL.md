@@ -1,6 +1,6 @@
 ---
 name: youtube-clip-finder
-description: "Find YouTube and podcast clip moments and exact cut timestamps with Arcmira ('find the clip where...', 'B-roll moments', 'clip timestamps'). Searches spoken transcripts, snaps start and end to whole sentences, and returns a Clip Studio link (`arcmira.com/watch?v=...&clip=1&start=...&end=...&src=mcp`)."
+description: "Use Arcmira to find a YouTube clip: search transcripts for the moment, snap start and end to whole sentences, and link it in Clip Studio on arcmira.com."
 ---
 
 # Find a YouTube clip
@@ -10,9 +10,9 @@ Use when asked for a spoken YouTube clip, cut points, or a Clip Studio/YouTube l
 ## Steps
 
 1. Resolve filters (ids only): `{ type: "person", context }` for a speaker (`speakerIds`), `{ type: "channel" }` for a show (`channelIds`, UC id); omit for phrase-only clips. Name `suggested.evidence` if assumed; return `ask.options` if ambiguous.
-2. Search distinctive words in `query` (never `about`), read captions around each hit, and snap to whole sentence boundaries with ~0.5-1.5 s room. Whole seconds or tenths (`120.4`) both work cleanly when adjusting cuts.
-3. Report speaker/show with id, episode title and date. Lead each clip with `timestamp` (`MM:SS-MM:SS`, `H:MM:SS` past an hour) and `clip_studio_url`: `https://arcmira.com/watch?v=<videoId>&clip=1&start=<startSeconds>&end=<endSeconds>&src=mcp` (opens Clip Studio in any browser, zero install, for humans or Chrome-driving agents), then a concise speaker-only quote, `youtube_url` and `embed`. Report empty matches with `as_of`.
-4. For a local 1080p MP4 or local Clip Studio engine mode, hand the seconds to `youtube-clipper` (`arcmira clip`).
+2. Search distinctive words in `query` (never `about`), read captions around each hit, and snap to whole sentence boundaries with ~0.5-1.5 s room. Whole seconds or tenths (`120.4`) work when adjusting cuts.
+3. Report speaker/show with id, episode title and date. Lead each clip with `timestamp` (`MM:SS-MM:SS`, `H:MM:SS` past an hour) and `clip_studio_url`: `https://arcmira.com/watch?v=<videoId>&clip=1&start=<startSeconds>&end=<endSeconds>&src=mcp` (opens Clip Studio on arcmira.com with nothing to install; a signed-out user is asked to sign in first), then a concise speaker-only quote, `youtube_url` and `embed`. Report empty matches with `as_of`.
+4. For a local MP4 (up to 1080p) or local Clip Studio engine mode, hand the seconds to `youtube-clipper` (`arcmira clip`).
 
 ## Worked program
 
@@ -69,4 +69,4 @@ return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.

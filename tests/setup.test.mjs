@@ -326,12 +326,18 @@ test("bundled skill frontmatters enforce public-clean leak guard, routing trigge
         assert.doesNotMatch(raw, /\/Users\/|\/home\/[^/\s]+\/|[A-Z]:\\Users\\/, `${dir}/SKILL.md must not leak local machine paths`);
         byName.set(dir, desc);
     }
-    assert.match(byName.get("youtube-transcript-search"), /pull this transcript/i);
-    assert.match(byName.get("youtube-clipper"), /clip this video/i);
+    assert.match(byName.get("youtube-transcript-search"), /youtube.*transcript/i);
+    assert.match(byName.get("youtube-clipper"), /up to 1080p MP4/i);
     assert.match(byName.get("youtube-clipper"), /arcmira clip/i);
-    assert.match(byName.get("youtube-clip-finder"), /arcmira\.com\/watch/i);
-    assert.match(byName.get("sponsor-research"), /spoken (?:in-audio )?ad-read/i);
-    assert.ok(Buffer.byteLength(readFileSync(join(skillsDir, "youtube-clipper", "SKILL.md"), "utf8")) <= 2500, "youtube-clipper SKILL.md <= 2500 B");
+    assert.doesNotMatch(byName.get("youtube-clipper"), /sidx|byte-range|download any/i);
+    assert.match(byName.get("youtube-clip-finder"), /Clip Studio on arcmira\.com/i);
+    assert.match(byName.get("sponsor-research"), /ad-read counts/i);
+    const coreSkill = readFileSync(join(skillsDir, "arcmira", "SKILL.md"), "utf8");
+    assert.match(coreSkill, /write_tool_required/, "core arcmira skill must match MCP Premium read/write rule");
+    const clipperSkill = readFileSync(join(skillsDir, "youtube-clipper", "SKILL.md"), "utf8");
+    const rightsIdx = clipperSkill.indexOf("You need the rights to download, cut or reuse this video.");
+    assert.ok(rightsIdx > 0 && rightsIdx < clipperSkill.indexOf("`arcmira clip <videoId>"), "clipper skill must state rights line before arcmira clip");
+    assert.ok(Buffer.byteLength(clipperSkill) <= 2500, "youtube-clipper SKILL.md <= 2500 B");
     assert.ok(Buffer.byteLength(readFileSync(join(skillsDir, "youtube-clip-finder", "SKILL.md"), "utf8")) <= 5000, "youtube-clip-finder SKILL.md <= 5000 B");
 });
 
@@ -361,7 +367,7 @@ test("setup summary fits cleanly within 96 cols and honestly reports opted-out u
     const listDefault = await arcmira(["skills", "list"], { ...m.env, NO_COLOR: "1" });
     assert.equal(listDefault.code, 0, listDefault.stderr);
     assert.match(listDefault.stdout, /^Arcmira skills +\d+ installed · v\d+\.\d+\.\d+ · bundled$/m);
-    assert.match(listDefault.stdout, /^  arcmira +YouTube and podcast transcript intelligence/m);
+    assert.match(listDefault.stdout, /^  arcmira +YouTube transcript search and monitoring$/m);
     assert.doesNotMatch(listDefault.stdout, /Linked agents|-> \.\.\//);
     const footerLines = listDefault.stdout.trimEnd().split("\n").slice(-4);
     assert.deepEqual(footerLines, [

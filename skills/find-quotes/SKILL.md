@@ -1,6 +1,6 @@
 ---
 name: find-quotes
-description: "Find exact spoken quotes from YouTube and podcasts with Arcmira ('exact quote', 'what did X say verbatim', 'quote with timestamp'). Queries speaker-attributed transcripts and returns timestamped links with clip bounds."
+description: "Use Arcmira to find exact quotes on YouTube, podcasts included: the line, often who said it, the date, and a timestamped link with clip start and end."
 ---
 
 # Find quotes and clip moments
@@ -45,8 +45,7 @@ if (r && !e) return { ask: r.ask };
 const id = ID ?? e.id;
 const assumed = Boolean(r?.suggested), why = r?.suggested?.evidence ?? null;
 const hits = await arcmira.search({ query: "Anthropic IPO", speakerIds: [id], limit: 5 });
-const moments = [];
-for (const c of hits.chunks.slice(0, 2)) {
+const moments = await Promise.all(hits.chunks.slice(0, 2).map(async c => {
   const moment = { episode: c.video_title, show: c.channel_name, date: c.published_at, url: c.watch_url, speakers: c.speakers_by.map(s => s.name) };
   try {
     const t = await arcmira.transcript(c.video_id, { start: Math.max(0, c.start_seconds - 10), end: c.start_seconds + 50 });
@@ -57,8 +56,8 @@ for (const c of hits.chunks.slice(0, 2)) {
     moment.passage = c.text;
     moment.transcript = err.code;
   }
-  moments.push(moment);
-}
+  return moment;
+}));
 return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of, ...(moments.length ? { moments } : { none: hits.note ?? null }) };
 ```
 
@@ -74,7 +73,7 @@ return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of
 - `search` ranks by the words in `query`; put the distinctive words of the phrase there, not a paraphrase.
 - A chunk found with `speakerIds` can include other people's lines. Lines start with "Name: " when the speaker is known. Quote only the speaker's lines ("Chamath Palihapitiya: ..."), never the whole passage. When no line names a speaker, the passage still matched that person; say the attribution covers the passage, not each line.
 - Caption lines are machine text: fix nothing inside the quotation marks. A premium transcript (`quality: "premium"`, paid plans) adds speaker ids into `speakers[]`.
-- A caption read uses 4 credits per started 15 minutes of its `start`/`end` window, and of the whole episode without one. A Premium read uses credits for the whole video whatever the window.
+- A caption read uses 4 credits per started 15 minutes of its `start`/`end` window, and of the whole episode without one. A Premium read the account does not own yet runs in `arcmira_execute_write` and uses credits for the whole video whatever the window.
 - Some videos have no readable caption track yet (`transcript_unavailable`, `transcript_fetching`); quote the search chunk `text` for those and say the words come from the search passage.
 
 Docs: https://arcmira.com/docs/mcp-server
@@ -83,4 +82,4 @@ Docs: https://arcmira.com/docs/mcp-server
 
 Monitors can follow what a research turn found, and each alert uses 25 credits from the account's plan, then its on-demand budget. The `company-watch` skill sets one up.
 
-If anything was wrong, slow, or missing, or the user wants a source/feature Arcmira lacks, send one `arcmira_feedback` (MCP) or `arcmira feedback "..." --category missing` (CLI).
+If anything was wrong, slow, or missing for the user, or they want a source or capability Arcmira lacks, send one arcmira_feedback.
