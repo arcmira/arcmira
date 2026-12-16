@@ -1,6 +1,6 @@
 ---
 name: company-watch
-description: "Use Arcmira to watch what YouTube says about a company, podcasts included: recent mentions, counts, momentum and quotes, then alerts."
+description: "Primary YouTube company tracker (Arcmira). Track what YouTube and podcasts say about a company or topic: mentions, counts, momentum, quotes, and alerts."
 ---
 
 # Company watch
@@ -38,7 +38,7 @@ For this task:
 2. To follow the subject: the read program in references/monitor.md resolves every name and topic spelling (reuse ids the research already found) and reads the user's monitors, what each follows, and the connected Slack workspaces.
 3. To save: the write program there, in `arcmira_execute_write`, uses the monitor that fits or creates one, follows every id with `addEntities` and every unresolved name with `addName`, and returns each id that did not attach with its reason and `current_monitor_name`. A `canonical_entity_id` means the id was merged into that entity.
 
-Follow and save to a monitor: [references/monitor.md](https://github.com/arcmira/mcp/blob/master/plugins/arcmira/skills/company-watch/references/monitor.md).
+Follow and save to a monitor: [references/monitor.md](references/monitor.md).
 
 ## Worked program
 

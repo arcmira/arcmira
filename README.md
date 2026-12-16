@@ -12,7 +12,7 @@ npm install arcmira
 
 Set `ARCMIRA_API_KEY` to your API key. The examples below work in TypeScript or JavaScript. Save one as `example.mjs` and run `node example.mjs`.
 
-## Search YouTube videos and podcast transcripts for quotes and clips
+## Search YouTube videos and podcast transcripts for quotes
 
 Find what people are saying about a company, product, or idea across YouTube videos and podcasts. Search phrases such as `GPU demand`, `GPU financing`, or `inference costs`; narrow by speaker, company, channel, or date as your question develops. Start with GPU demand over the last 60 days.
 

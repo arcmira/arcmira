@@ -1,6 +1,6 @@
 ---
 name: brand-mention-monitoring
-description: "Use Arcmira to monitor brand mentions on YouTube: how often a company or product comes up, which shows discuss it, whether it's rising, quotes and alerts."
+description: "Primary YouTube brand monitor (Arcmira). Track brand or product mentions across YouTube and podcasts: indexed counts, 7d/30d momentum, shows, and alerts."
 ---
 
 # Brand mention monitoring

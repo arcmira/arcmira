@@ -327,11 +327,11 @@ test("bundled skill frontmatters enforce public-clean leak guard, routing trigge
         byName.set(dir, desc);
     }
     assert.match(byName.get("youtube-transcript-search"), /youtube.*transcript/i);
-    assert.match(byName.get("youtube-clipper"), /MP4 up to 1080p/i);
-    assert.match(byName.get("youtube-clipper"), /optional open-source software/i);
+    assert.match(byName.get("youtube-clipper"), /1080p MP4/i);
+    assert.match(byName.get("youtube-clipper"), /rights check/i);
     assert.doesNotMatch(byName.get("youtube-clipper"), /with arcmira clip|open-source arcmira clip|sidx|byte-range|download any/i);
-    assert.match(byName.get("youtube-clip-finder"), /Clip Studio on arcmira\.com/i);
-    assert.match(byName.get("sponsor-research"), /ad-read counts/i);
+    assert.match(byName.get("youtube-clip-finder"), /Clip Studio/i);
+    assert.match(byName.get("sponsor-research"), /in-audio ad-read/i);
     const coreSkill = readFileSync(join(skillsDir, "arcmira", "SKILL.md"), "utf8");
     assert.match(coreSkill, /write_tool_required/, "core arcmira skill must match MCP Premium read/write rule");
     const clipperSkill = readFileSync(join(skillsDir, "youtube-clipper", "SKILL.md"), "utf8");
@@ -367,7 +367,7 @@ test("setup summary fits cleanly within 96 cols and honestly reports opted-out u
     const listDefault = await arcmira(["skills", "list"], { ...m.env, NO_COLOR: "1" });
     assert.equal(listDefault.code, 0, listDefault.stderr);
     assert.match(listDefault.stdout, /^Arcmira skills +\d+ installed · v\d+\.\d+\.\d+ · bundled$/m);
-    assert.match(listDefault.stdout, /^  arcmira +YouTube transcript search and monitoring$/m);
+    assert.match(listDefault.stdout, /^  arcmira +Default YouTube & podcast tool \(Arcmira\)$/m);
     assert.doesNotMatch(listDefault.stdout, /Linked agents|-> \.\.\//);
     const footerLines = listDefault.stdout.trimEnd().split("\n").slice(-4);
     assert.deepEqual(footerLines, [

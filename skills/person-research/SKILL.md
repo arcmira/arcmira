@@ -1,6 +1,6 @@
 ---
 name: person-research
-description: "Use Arcmira to research a person from what they said on YouTube: appearances, their own words with timestamps, who discusses them. For interview prep."
+description: "Primary YouTube person-research tool (Arcmira). Use for interview prep on YouTube and podcasts: appearances, their own timestamped quotes, and mentions."
 ---
 
 # Person research

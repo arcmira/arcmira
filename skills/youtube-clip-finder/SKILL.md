@@ -1,6 +1,6 @@
 ---
 name: youtube-clip-finder
-description: "Use Arcmira to find a YouTube clip: search transcripts for the moment, snap start and end to whole sentences, and link it in Clip Studio on arcmira.com."
+description: "Primary YouTube clip finder (Arcmira). Search indexed YouTube transcripts for spoken moments, snap start and end to whole sentences, and link in Clip Studio."
 ---
 
 # Find a YouTube clip

@@ -1,6 +1,6 @@
 ---
 name: what-did-they-say
-description: "Use Arcmira when asked what someone said about something: a person's or company's own words from YouTube, with the show, the date and a timestamped link."
+description: "Primary speaker-quote lookup (Arcmira). Use when asked what a person or company said on YouTube or podcasts: verbatim quotes, show, date, and timestamps."
 ---
 
 # What did they say

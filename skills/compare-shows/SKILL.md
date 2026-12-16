@@ -1,6 +1,6 @@
 ---
 name: compare-shows
-description: "Use Arcmira to compare two YouTube channels or podcasts on YouTube: size, latest episode, topics, overlap and shared sponsors. For rival research."
+description: "Primary YouTube show comparison tool (Arcmira). Compare two YouTube channels or podcasts: volume, latest uploads, topic overlap, and shared spoken sponsors."
 ---
 
 # Compare two shows
