@@ -858,11 +858,12 @@ const COMMANDS: Record<string, Command> = {
     search: {
         section: "data",
         operations: ["search"],
-        summary: "Search spoken transcript passages for one topic or phrase.",
-        usage: "search <query> [--channel UC...] [--about ent_...] [--by ent_...] [--entity ent_...] [--kind sponsored|organic|mention] [--source S] [--after DATE] [--before DATE] [--limit N]",
+        summary: "Search spoken transcript passages for one topic or phrase, or browse newest passages by speaker, entity, or channel.",
+        usage: "search [query] [--channel UC...] [--about ent_...] [--by ent_...] [--entity ent_...] [--kind sponsored|organic|mention] [--source S] [--after DATE] [--before DATE] [--limit N]",
         examples: [
             'arcmira search "agent payments" --limit 3',
             'arcmira search "corporate cards" --about ent_14 --kind sponsored',
+            "arcmira search --by ent_558 --limit 5",
             "arcmira search stablecoins --channel UC-DRzaGnL_vtBUpCFH5M0tg --after 2026-09-01 --before 2026-10-01",
         ],
         positionals: "text",
@@ -2010,11 +2011,12 @@ function help(name?: string): string {
 
 function validate(name: string, command: Command, values: Values, positionals: string[]): void {
     const shape = command.positionals ?? "none";
+    const scopedSearch = name === "search" && (many(values.channel).length > 0 || many(values.entity).length > 0 || many(values.about).length > 0 || many(values.by).length > 0);
     if (shape === "none" && positionals.length > 0) throw new UsageError(`${name} takes no positional arguments, got "${positionals.join(" ")}"`, "unexpected_argument");
-    if ((shape === "one" || shape === "text" || shape === "many") && positionals.length === 0) throw new UsageError(`${name} needs an argument: arcmira ${command.usage}`, "missing_argument");
+    if ((shape === "one" || shape === "text" || shape === "many") && positionals.length === 0 && !scopedSearch) throw new UsageError(`${name} needs an argument: arcmira ${command.usage}`, "missing_argument");
     if (shape === "one" && positionals.length > 1) throw new UsageError(`${name} takes one argument, got ${positionals.length}; quote a name with spaces`, "unexpected_argument");
     if (shape === "optional" && positionals.length > 1) throw new UsageError(`${name} takes at most one argument, got ${positionals.length}; quote a name with spaces`, "unexpected_argument");
-    if (shape === "text" && positionals.join(" ").trim().length < 2) throw new UsageError(`${name} needs a query of 2 or more characters`, "invalid_query");
+    if (shape === "text" && !(scopedSearch && positionals.length === 0) && positionals.join(" ").trim().length < 2) throw new UsageError(`${name} needs a query of 2 or more characters`, "invalid_query");
     for (const [key, spec] of Object.entries(command.options)) {
         for (const value of many(values[key])) {
             if (spec.int) {

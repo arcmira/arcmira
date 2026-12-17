@@ -309,6 +309,11 @@ test("search sends ids and the class vocabulary to GET /v1/search", async () => 
     assert.equal(sent.path, "/v1/search");
     assert.deepEqual(sent.query, { q: "corporate cards", channel_ids: "UC-DRzaGnL_vtBUpCFH5M0tg", about: "ent_14", by: "ent_91", kind: "organic,mention" });
     assert.match(r.stdout, /https:\/\/arcmira\.com\/watch\?v=dQw4w9WgXcQ&t=1/);
+    const browse = await arcmira(["search", "--by", "ent_91", "--limit", "5"]);
+    assert.equal(browse.code, 0, browse.stderr);
+    assert.deepEqual(fake.requests.at(-1).query, { q: "", by: "ent_91", limit: "5" });
+    assert.equal((await arcmira(["search"])).code, 2);
+    assert.equal((await arcmira(["search", "x", "--by", "ent_91"])).code, 2);
     assert.equal((await arcmira(["search", "x y", "--kind", "recommendation_organic"])).code, 2);
     assert.equal((await arcmira(["search", "x y", "--about", "ent_abc"])).code, 2);
 });
