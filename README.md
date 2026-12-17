@@ -36,7 +36,7 @@
 npm i -g arcmira && arcmira setup
 ```
 
-Your coding agents can now search, quote, transcribe, and monitor the spoken web (MCP and 12 skills). Zero runtime dependencies.
+Your AI agents can now search, quote, transcribe, and monitor the spoken web (MCP and 12 skills). Zero runtime dependencies.
 
 ## Ask the spoken web
 
@@ -67,11 +67,11 @@ Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 
 `arcmira login` emails a 6-digit code; finish with `arcmira login you@example.com --code <code>` (`arcmira status` checks your key and plan). If a Premium video is still transcribing, `transcripts get` exits `4`; rerun the same command later and it never charges twice.
 
-**Speaker-labeled Premium** (`60cr/15min`) beats YouTube auto-captions **21:1** on disputed names (`Satya Nadella` vs `Satanella`, `Palantir` vs `Palunteer`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)). Check transcription pricing on any video with `arcmira transcripts quote <youtube-url>`.
+**Speaker-labeled Premium** (`60cr/15min`) beats YouTube auto-captions **21:1** on disputed names (`Palantir` vs `Palunteer`, `Satya Nadella` vs `Satanella`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)). Check transcription pricing on any video with `arcmira transcripts quote <youtube-url>`.
 
-- **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and 2 monitored names via email or Slack ([get an API key](https://arcmira.com/docs/authentication)).
+- **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and YouTube monitoring on up to 2 proper nouns via email or Slack ([get an API key](https://arcmira.com/docs/authentication)).
 - **Pro & Pro+ (`$20` or `$60/mo`)** Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, and webhooks; Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
-- **Ultra (`$200/mo`, `400,000 credits/mo`) & Enterprise** High-volume pipelines, custom channel catalogs, and higher indexing limits. Skip the sales call. Start on Ultra and run `arcmira feedback "..."` (have your agent talk to ours); our founder follows up directly ([request coverage](https://arcmira.com/docs/feedback#help-shape-the-index)).
+- **Ultra (`$200/mo`, `400,000 credits/mo`) & Enterprise** High-volume pipelines, custom channel catalogs, and higher indexing limits. Skip the sales call. Start on Ultra and run `arcmira feedback "..."`. Have your agent talk to ours and we will get in touch ([request coverage](https://arcmira.com/docs/feedback#help-shape-the-index)).
 
 ## Tasks
 
@@ -84,11 +84,11 @@ flowchart LR
   Read --> Proof["Timestamped quotes, speakers, and Watch links"]
   Transcribe --> Proof
   Monitors --> Alerts["Email, Slack, or webhook alerts"]
-  Feedback --> Team["Index and founder review"]
+  Feedback --> Team["Index and team review"]
   Proof -. "arcmira clip (on-device)" .-> Local["Local MP4 (never touches Arcmira servers)"]
 ```
 
-*How Arcmira routes agent, CLI, and SDK calls into timestamped proof, alerts, founder feedback, and optional on-device clips.*
+*How Arcmira routes agent, CLI, and SDK calls into timestamped proof, alerts, team review, and optional on-device clips.*
 
 | Task | SDK call | CLI command |
 | --- | --- | --- |
@@ -173,7 +173,7 @@ Watch:      https://arcmira.com/watch?v=wDWgNOpna90&t=2428
 
 **Find evidence that could change your mind.** Start with demand, then test customer commitments, margins, financing, and conflicting claims in a timestamped research brief ([research workflow guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search)).
 
-Not ready for a paid plan? [Tell us what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan).
+Not ready for a paid plan? [What would make it worth it?](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan)
 
 ## Transcribe any YouTube video
 
@@ -191,7 +191,7 @@ if (transcript.state === "ready") {
 
 Premium draws from your plan balance, then your on-demand budget. If a job returns `pending`, poll after `job.next_poll_seconds` ([Premium states, polling, and retries](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#premium-transcripts)).
 
-## Monitor company mentions
+## Monitor YouTube mentions (companies, products, people, and topics)
 
 Track 2 names on Free (25 credits once per occurrence across all recipients, up to 12 alerts/mo from your 300-credit pool) by email or [Slack](https://arcmira.com/docs/monitors#delivery), or add a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan. Alerts fire as new episodes are analyzed; external email recipients must confirm before delivery.
 
@@ -217,7 +217,7 @@ Check each `attached` result. Alerts cover newly analyzed episodes published wit
 
 ## Use Arcmira with an AI agent
 
-`arcmira setup` lets you choose which coding agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, and Gemini CLI (plus manual connector steps for Claude Desktop). It connects the [Arcmira MCP server](https://github.com/arcmira/mcp) (`https://mcp.arcmira.com/mcp`) and installs 12 task skills with updates on (`arcmira skills sync` to refresh, `arcmira skills list` to inspect).
+`arcmira setup` lets you choose which AI agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, and Gemini CLI (plus manual connector steps for Claude Desktop). It connects the [Arcmira MCP server](https://github.com/arcmira/mcp) (`https://mcp.arcmira.com/mcp`) and installs 12 task skills with updates on (`arcmira skills sync` to refresh, `arcmira skills list` to inspect).
 
 - **12 skills** `arcmira`, `find-quotes`, `what-did-they-say`, `person-research`, `company-watch`, `brand-mention-monitoring`, `compare-shows`, `sponsor-research`, `youtube-transcript-search`, `podcast-transcript-search`, `youtube-clip-finder`, `youtube-clipper`.
 - **Read and write boundaries** `resolve` and `quote` are free read-only lookups; `search`, `mentions`, `sponsors`, and `recommendations` are metered read-only calls; `transcripts get --quality premium` bills credits for the video; `monitors`, `trackers`, and `feedback` write to your account.
