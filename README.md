@@ -75,21 +75,6 @@ Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 
 ## Tasks
 
-```mermaid
-flowchart LR
-  Caller["Agent · CLI · SDK"] --> Read["Read (search, resolve, mentions, sponsors)"]
-  Caller --> Transcribe["Transcribe (captions or Premium)"]
-  Caller --> Monitors["Write (monitors and trackers)"]
-  Caller --> Feedback["Feedback (coverage and data requests)"]
-  Read --> Proof["Timestamped quotes, speakers, and Watch links"]
-  Transcribe --> Proof
-  Monitors --> Alerts["Email, Slack, or webhook alerts"]
-  Feedback --> Team["Index and team review"]
-  Proof -. "arcmira clip (on-device)" .-> Local["Local MP4 (never touches Arcmira servers)"]
-```
-
-*How Arcmira routes agent, CLI, and SDK calls into timestamped proof, alerts, team review, and optional on-device clips.*
-
 | Task | SDK call | CLI command |
 | --- | --- | --- |
 | Search YouTube and podcast quotes | `transcripts.search({ q, after, before })` | `arcmira search "GPU demand"` |
@@ -193,7 +178,7 @@ Premium draws from your plan balance, then your on-demand budget. If a job retur
 
 ## Monitor YouTube mentions (companies, products, people, and topics)
 
-Track 2 names on Free (25 credits once per occurrence across all recipients, up to 12 alerts/mo from your 300-credit pool) by email or [Slack](https://arcmira.com/docs/monitors#delivery), or add a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan. Alerts fire as new episodes are analyzed; external email recipients must confirm before delivery.
+YouTube monitoring on up to 2 proper nouns on Free (25 credits once per occurrence across all recipients, up to 12 alerts/mo from your 300-credit pool) by email or [Slack](https://arcmira.com/docs/monitors#delivery), or add a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan. Alerts fire as new episodes are analyzed; external email recipients must confirm before delivery.
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -217,11 +202,15 @@ Check each `attached` result. Alerts cover newly analyzed episodes published wit
 
 ## Use Arcmira with an AI agent
 
-`arcmira setup` lets you choose which AI agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, and Gemini CLI (plus manual connector steps for Claude Desktop). It connects the [Arcmira MCP server](https://github.com/arcmira/mcp) (`https://mcp.arcmira.com/mcp`) and installs 12 task skills with updates on (`arcmira skills sync` to refresh, `arcmira skills list` to inspect).
+Arcmira is agent-ready. Give Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, or any [SKILL.md-compatible](https://agentskills.io) agent YouTube search, speaker-labeled transcripts, and monitoring (plus manual connector steps for Claude Desktop):
 
-- **12 skills** `arcmira`, `find-quotes`, `what-did-they-say`, `person-research`, `company-watch`, `brand-mention-monitoring`, `compare-shows`, `sponsor-research`, `youtube-transcript-search`, `podcast-transcript-search`, `youtube-clip-finder`, `youtube-clipper`.
-- **Read and write boundaries** `resolve` and `quote` are free read-only lookups; `search`, `mentions`, `sponsors`, and `recommendations` are metered read-only calls; `transcripts get --quality premium` bills credits for the video; `monitors`, `trackers`, and `feedback` write to your account.
-- **Citation discipline** Keep timestamped Watch links and distinguish captions from Premium in every answer ([llms.txt](https://arcmira.com/llms.txt)).
+```sh
+npm i -g arcmira && arcmira setup
+```
+
+`arcmira setup` lets you choose which AI agents to install to, connects the [Arcmira MCP server](https://github.com/arcmira/mcp) (`https://mcp.arcmira.com/mcp`), and installs 12 skills with updates on (`arcmira skills list` to inspect, `arcmira skills sync` to refresh).
+
+See [GUIDE.md](https://github.com/arcmira/arcmira/blob/master/GUIDE.md) for the CLI and SDK reference, [reference.md](https://github.com/arcmira/arcmira/blob/master/reference.md) for request and response types, and [arcmira.com/llms.txt](https://arcmira.com/llms.txt) for agent guidance.
 
 ## Command line
 
@@ -234,16 +223,9 @@ arcmira feedback "Need the full catalogue of 200 specific fintech channels pleas
 
 Exit codes: `0` ok, `1` API or network error, `2` bad input or a name where an ID belongs, `4` Premium still transcribing. Pass `--json` for raw JSON on stdout and structured JSON errors on stderr. See [CLI commands and options](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line).
 
-## Local clips and telemetry
+## Local clips
 
-For optional local MP4 clipping up to 1080p on your own computer with open-source software (Apache-2.0), confirm you have the rights to the video first. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers.
-
-**CLI sends no telemetry.** Outbound network calls are strictly limited to:
-
-- API requests you run and docs lookups on `arcmira docs <query>`.
-- Daily npm update checks (disabled with `ARCMIRA_NO_UPDATE_CHECK=1` or `CI=1`).
-- Verified skill fetches during `arcmira setup` or `arcmira skills sync` (disabled with `--offline` or `ARCMIRA_OFFLINE=1`).
-- Local clip reads executed on your machine during `arcmira clip`.
+For optional local MP4 clipping up to 1080p on your own computer with open-source software (Apache-2.0), confirm you have the rights to the video first. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers. See [GUIDE.md](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line) for CLI network and privacy details.
 
 ## Reference
 
