@@ -150,6 +150,48 @@ test("dated commands send after and before as given", async () => {
     }
 });
 
+test("leading-hyphen YouTube ids stay positional and unknown flags still fail", async () => {
+    const direct = await arcmira(["transcripts", "get", "-9LFj6YOK2U", "--start", "10", "--end", "20", "--json"]);
+    assert.equal(direct.code, 0, direct.stderr);
+    assert.equal(fake.requests.at(-1).path, "/v1/transcripts/-9LFj6YOK2U");
+    assert.equal(fake.requests.at(-1).query.start, "10");
+    assert.equal(fake.requests.at(-1).query.end, "20");
+    const separated = await arcmira(["transcripts", "get", "--json", "--", "-9LFj6YOK2U"]);
+    assert.equal(separated.code, 0, separated.stderr);
+    assert.equal(fake.requests.at(-1).path, "/v1/transcripts/-9LFj6YOK2U");
+    const quote = await arcmira(["transcripts", "quote", "-9LFj6YOK2U", "--json"]);
+    assert.equal(quote.code, 0, quote.stderr);
+    assert.equal(fake.requests.at(-1).path, "/v1/transcripts/-9LFj6YOK2U/quote");
+    assert.equal((await arcmira(["clip", "-9LFj6YOK2U", "--help"], {})).code, 0);
+    for (const flag of ["-z", "--bogus"]) {
+        const out = await arcmira(["transcripts", "get", flag]);
+        assert.equal(out.code, 2, flag);
+        assert.match(out.stderr, /Unknown option/);
+    }
+});
+
+test("mentions exposes the list filters supported by the SDK", async () => {
+    const out = await arcmira([
+        "mentions", "--entity", "ent_14", "--channel", "UC-DRzaGnL_vtBUpCFH5M0tg",
+        "--q", "launch", "--sentiment", "positive", "--appearance", "appearances", "--details", "full",
+    ]);
+    assert.equal(out.code, 0, out.stderr);
+    assert.deepEqual(fake.requests.at(-1).query, {
+        entity_id: "ent_14",
+        channel_id: "UC-DRzaGnL_vtBUpCFH5M0tg",
+        q: "launch",
+        sentiment: "positive",
+        is_appearance: "true",
+        details: "full",
+    });
+    const brief = await arcmira(["mentions", "--entity", "ent_14", "--details", "brief"]);
+    assert.equal(brief.code, 0, brief.stderr);
+    assert.equal(fake.requests.at(-1).query.details, undefined);
+    const direct = await arcmira(["mentions", "--entity", "ent_14", "--is-appearance"]);
+    assert.equal(direct.code, 0, direct.stderr);
+    assert.equal(fake.requests.at(-1).query.is_appearance, "true");
+});
+
 test("kind maps to the API's class; all sends none", async () => {
     await arcmira(["recommendations", "ent_14", "--kind", "sponsored", "--json"]);
     assert.equal(fake.requests.at(-1).path, "/v1/recommendations");

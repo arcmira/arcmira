@@ -679,7 +679,7 @@ Arcmira ships updates weekly. Three parts keep you current:
 Data commands (they mirror the MCP client; filters take ids, arcmira resolve finds them)
   arcmira search <query>              spoken transcript passages for a topic or phrase; --about, --by, --entity (ent_ ids), --channel (UC ids), --kind
   arcmira resolve <name>              a name to one entity id: the best match, an assumed pick, or options; --context settles close calls
-  arcmira mentions --entity <ent_id>  where an entity was mentioned, newest first
+  arcmira mentions --entity <ent_id>  where an entity was mentioned, newest first; filter with `--appearance mentions|appearances|both`, `--details brief|full`, `--q`, and `--sentiment`
   arcmira momentum <ent_id>...        volume in a window against the one before, for one to four entities; --days 7 to 365
   arcmira sponsors <UC id>            recurring sponsors of a YouTube channel
   arcmira recommendations <ent_id>    who recommends an entity on air: --kind sponsored, organic, mention or all

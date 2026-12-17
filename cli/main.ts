@@ -933,19 +933,37 @@ const COMMANDS: Record<string, Command> = {
         section: "data",
         operations: ["list_mentions"],
         summary: "Catalog rows of where an entity was mentioned, newest first.",
-        usage: "mentions --entity ent_... [--channel UC...] [--after DATE] [--before DATE] [--limit N] [--cursor C]",
-        examples: ["arcmira mentions --entity ent_14 --channel UC-DRzaGnL_vtBUpCFH5M0tg", "arcmira mentions --entity ent_14 --after 2026-08-01 --before 2026-09-01"],
+        usage: "mentions --entity ent_... [--channel UC...] [--appearance mentions|appearances|both] [--details brief|full] [--after DATE] [--before DATE] [--limit N] [--cursor C]",
+        examples: ["arcmira mentions --entity ent_14 --channel UC-DRzaGnL_vtBUpCFH5M0tg", "arcmira mentions --entity ent_14 --appearance appearances --details full", "arcmira mentions --entity ent_14 --after 2026-08-01 --before 2026-09-01"],
         positionals: "none",
         options: {
             entity: { type: "string", short: "e", help: "Entity, by ent_ id. Required. arcmira resolve <name> prints it." },
             channel: { type: "string", short: "c", help: "Only this channel, by YouTube channel id (UC...)." },
+            q: { type: "string", help: "Only mentions whose indexed text matches this query." },
+            sentiment: { type: "string", oneOf: ["positive", "neutral", "negative"], help: "Sentiment filter." },
+            appearance: { type: "string", oneOf: ["mentions", "appearances", "both"], help: "For people, mentions by others, their appearances, or both (default)." },
+            "is-appearance": { type: "boolean", help: "Only a person's appearances. Equivalent to --appearance appearances." },
+            details: { type: "string", oneOf: ["brief", "full"], help: "Brief (default) or full per-mention commercial details. Full requires Pro+." },
             ...dateOptions,
             ...limit(100, "Rows to return, 1 to 100. Default 10."),
             ...cursor,
         },
         run: async ({ client, values: v }) => {
             if (!str(v.entity)) throw new UsageError("mentions needs --entity, an ent_ id", "missing_entity", "arcmira resolve <name>");
-            const page = await client.mentions.list({ entity_id: str(v.entity)!, channel_id: str(v.channel), after: str(v.after), before: str(v.before), limit: num(v.limit), cursor: str(v.cursor) });
+            const appearance = str(v.appearance);
+            if (appearance && v["is-appearance"] === true) throw new UsageError("use either --appearance or --is-appearance, not both", "invalid_option");
+            const page = await client.mentions.list({
+                entity_id: str(v.entity)!,
+                channel_id: str(v.channel),
+                q: str(v.q),
+                sentiment: str(v.sentiment) as Arcmira.ListMentionsRequestSentiment | undefined,
+                is_appearance: appearance === "appearances" || v["is-appearance"] === true ? true : appearance === "mentions" ? false : undefined,
+                after: str(v.after),
+                before: str(v.before),
+                details: str(v.details) === "full" ? "full" : undefined,
+                limit: num(v.limit),
+                cursor: str(v.cursor),
+            });
             return page.response;
         },
         print: (r: Arcmira.MentionListResponse, { values: v }) => {
@@ -2027,12 +2045,56 @@ function validate(name: string, command: Command, values: Values, positionals: s
     }
 }
 
+const LEADING_VIDEO_ID = /^-[A-Za-z0-9_-]{10}$/;
+
+/**
+ * `node:util` interprets a leading-hyphen YouTube id as a short-option group.
+ * Preserve normal option errors while making the unambiguous 11-character id
+ * positional. An explicit `--` continues to use parseArgs' native behavior.
+ */
+function protectLeadingVideoId(name: string | undefined, argv: string[], specs: Record<string, OptionSpec>): { args: string[]; sentinel?: string; videoId?: string } {
+    if (name !== "transcripts get" && name !== "transcripts quote" && name !== "clip") return { args: argv };
+    const args = [...argv];
+    let optionValuePending = false;
+    for (let i = 0; i < args.length; i++) {
+        const token = args[i];
+        if (optionValuePending) {
+            optionValuePending = false;
+            continue;
+        }
+        if (token === "--") return { args };
+        if (token.startsWith("--")) {
+            const [key, value] = token.slice(2).split("=", 2);
+            if (key in specs) {
+                if (value === undefined && specs[key]?.type === "string") optionValuePending = true;
+                continue;
+            }
+        }
+        if (LEADING_VIDEO_ID.test(token)) {
+            const sentinel = `__arcmira_video_id_${i}__`;
+            args[i] = sentinel;
+            return { args, sentinel, videoId: token };
+        }
+        if (!token.startsWith("-")) continue;
+        if (token.startsWith("--")) continue;
+        const short = token.slice(1);
+        const spec = Object.values(specs).find((candidate) => candidate.short === short);
+        if (token.length === 2 && spec?.type === "string") optionValuePending = true;
+    }
+    return { args };
+}
+
 function parse(name: string | undefined, argv: string[]) {
     const options: Record<string, { type: "string" | "boolean"; short?: string; multiple?: boolean }> = {};
     const specs = { ...GLOBAL, ...(name ? COMMANDS[name]?.options ?? {} : {}) };
     for (const [key, spec] of Object.entries(specs)) options[key] = { type: spec.type, ...(spec.short ? { short: spec.short } : {}), ...(spec.multiple ? { multiple: true } : {}) };
     try {
-        return parseArgs({ args: argv, options, allowPositionals: true, strict: true });
+        const protectedArg = protectLeadingVideoId(name, argv, specs);
+        const parsed = parseArgs({ args: protectedArg.args, options, allowPositionals: true, strict: true });
+        if (protectedArg.sentinel && protectedArg.videoId) {
+            parsed.positionals = parsed.positionals.map((value) => (value === protectedArg.sentinel ? protectedArg.videoId! : value));
+        }
+        return parsed;
     } catch (error) {
         const message = (error as Error).message.split("\n")[0];
         const flag = /Unknown option '(-{1,2}[^']+)'/.exec(message)?.[1];
