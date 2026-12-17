@@ -64,9 +64,9 @@ Free includes 300 credits/month with no card. Upgrade for the newest 30 days, we
 | Find a company, person, or show id | `entities.resolve({ q, context })` | `arcmira resolve "Linear"` |
 | Read mentions of an entity | `mentions.list({ entity_id })` | `arcmira mentions <entity_id>` |
 | Find a channel's recurring sponsors | `channels.sponsors.list({ channel_id })` | `arcmira sponsors <channel_id>` |
-| Separate organic mentions from ad reads | `recommendations.list({ entity_id, class: "organic" })` | `arcmira recommendations <entity_id>` |
-| Read alerts from a monitor | `monitors.alerts.list({ id: monitor_id })` | `arcmira alerts` |
-| Send coverage or enterprise requests | `feedback.create(...)` | `arcmira feedback "..."` |
+| Separate organic mentions from ad reads | `recommendations.list({ entity_id, class: "organic" })` | `arcmira recommendations <entity_id> --kind organic` |
+| Read alerts from a monitor | `monitors.alerts.list({ id: monitor_id })` | `arcmira api GET /v1/monitors/<monitor_id>/alerts` |
+| Send coverage or enterprise requests | `feedback.submit({ type: "experience", notes })` | `arcmira feedback "..."` |
 
 Entity filters take ids. Resolve names first; explain a `suggested` match and ask the user when the resolver returns `ask`. Use `after` inclusive and `before` exclusive for date windows. Paginated methods fetch more rows as you iterate, so stop when you have enough.
 

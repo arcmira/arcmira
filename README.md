@@ -40,7 +40,7 @@ Your coding agents can now search, quote, transcribe, and monitor the spoken web
 
 ## Ask the spoken web
 
-**Ask your agent**
+**Ask your agent** (add `"use arcmira"` to any question to send it to Arcmira first)
 
 ```text
 use arcmira: what are founders and investors saying about AI agents in the last 60 days? Exact quotes, speakers, dates, and timestamped links.
@@ -54,6 +54,8 @@ arcmira search "how hard can it be" --limit 5
 arcmira transcripts get dQw4w9WgXcQ --quality premium
 ```
 
+Search output:
+
 ```text
 Jensen Huang: You want to imagine in your head, how hard can it be?
 You know, I got a whole bunch of AI agents helping me anyways.
@@ -63,13 +65,26 @@ Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira Premium
 Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 ```
 
+`arcmira login` emails a 6-digit code (`arcmira status` checks your key and plan). If a Premium video is still transcribing, `transcripts get` exits `4`; rerun the same command later and it never charges twice.
+
 **Speaker-labeled Premium** (`60cr/15min`) beats YouTube auto-captions **21:1** on disputed names (`Satya Nadella` vs `Satanella`, `Palantir` vs `Palunteer`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)). Check transcription pricing on any video with `arcmira transcripts quote <youtube-url>`.
 
-- **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and 2 monitored names via email or Slack.
+- **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and 2 monitored names via email or Slack ([get an API key](https://arcmira.com/docs/authentication)).
 - **Pro & Pro+ (`$20` or `$60/mo`)** Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, webhooks, recurring sponsor rows, and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
-- **Ultra (`$200/mo`, `400,000 credits/mo`) & Enterprise** Skip the sales call. Start on Ultra and run `arcmira feedback` (have your agent talk to ours); our founder follows up directly.
+- **Ultra (`$200/mo`, `400,000 credits/mo`) & Enterprise** High-volume pipelines, custom channel catalogs, and higher indexing limits. Skip the sales call. Start on Ultra and run `arcmira feedback` (have your agent talk to ours); our founder follows up directly ([request coverage](https://arcmira.com/docs/feedback#help-shape-the-index)).
 
 ## Tasks
+
+```mermaid
+flowchart LR
+  Caller["AI Agent (MCP + 12 skills) · CLI · SDK"] --> Read["Read: search, resolve, quote, sponsors"]
+  Caller --> Transcribe["Transcribe: captions (4cr/15min) or Premium (60cr/15min)"]
+  Caller --> Write["Write: monitors, trackers, feedback"]
+  Read --> Proof["Exact quotes, speakers, dates, Watch links"]
+  Transcribe --> Proof
+  Write --> Alerts["Email, Slack, or webhook alerts"]
+  Proof -. "arcmira clip (local only, Apache-2.0)" .-> Local["On-device MP4 (never touches Arcmira servers)"]
+```
 
 | Task | SDK call | CLI command |
 | --- | --- | --- |
@@ -79,15 +94,15 @@ Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 | Find a company, person, or show id | `entities.resolve({ q, context })` | `arcmira resolve "Linear"` |
 | Read mentions of an entity | `mentions.list({ entity_id })` | `arcmira mentions <entity_id>` |
 | Find a channel's recurring sponsors | `channels.sponsors.list({ channel_id })` | `arcmira sponsors <channel_id>` |
-| Separate organic mentions from ad reads | `recommendations.list({ entity_id, class: "organic" })` | `arcmira recommendations <entity_id>` |
-| Read alerts from a monitor | `monitors.alerts.list({ id: monitor_id })` | `arcmira alerts` |
-| Send coverage or enterprise requests | `feedback.create(...)` | `arcmira feedback "..."` |
+| Separate organic mentions from ad reads | `recommendations.list({ entity_id, class: "organic" })` | `arcmira recommendations <entity_id> --kind organic` |
+| Read alerts from a monitor | `monitors.alerts.list({ id: monitor_id })` | `arcmira api GET /v1/monitors/<monitor_id>/alerts` |
+| Send coverage or enterprise requests | `feedback.submit({ type: "experience", notes })` | `arcmira feedback "..."` |
 
 Entity filters take ids. Resolve names first; explain a `suggested` match and ask the user when the resolver returns `ask`. Use `after` inclusive and `before` exclusive for date windows. Paginated methods fetch more rows as you iterate, so stop when you have enough.
 
-## Search YouTube videos and podcast transcripts for quotes
+## Search transcripts for quotes
 
-Find what people are saying about a company, product, person, or idea across YouTube videos and podcasts. Search phrases such as `GPU demand`, `GPU financing`, or `inference costs`; narrow by speaker, company, channel, or date as your question develops. Start with GPU demand over the last 60 days.
+Find what people are saying about a company, product, person, or idea across YouTube videos and podcasts. Query phrases like `GPU demand`, `GPU financing`, or `inference costs`, and narrow by speaker, company, channel, or date. This example searches the last 60 days:
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -102,28 +117,25 @@ const after = new Date(now - 60 * day).toISOString();
 const before = new Date(now).toISOString();
 
 const hits = await client.transcripts.search({
-	q: query, after, before, limit: 20,
+  q: query, after, before, limit: 20,
 });
 console.log(`\n${query} (${hits.chunks.length} passages)`);
 console.log(
-	`${hits.window.after?.slice(0, 10) ?? "unknown"} - ` +
-	`${hits.window.before?.slice(0, 10) ?? "unknown"}\n`,
+  `${hits.window.after?.slice(0, 10) ?? "unknown"} - ` +
+  `${hits.window.before?.slice(0, 10) ?? "unknown"}\n`,
 );
 for (const [i, hit] of hits.chunks.entries()) {
-	console.log(`${String(i + 1).padStart(2, "0")}\n${hit.text}\n`);
-	console.log(`Video:      ${hit.video_title ?? hit.video_id}`);
-	console.log(`Channel:    ${hit.channel_name ?? "Unknown"}`);
-	console.log(`Published:  ${hit.published_at?.slice(0, 10) ?? "Unknown"}`);
-	console.log(`Transcript: ${hit.source_label ?? "Unknown"}`);
-	const watch = new URL(hit.watch_url, "https://arcmira.com").href;
-	console.log(`Watch:      ${watch}\n--\n`);
+  console.log(`${String(i + 1).padStart(2, "0")}\n${hit.text}\n`);
+  console.log(`Video:      ${hit.video_title ?? hit.video_id}`);
+  console.log(`Channel:    ${hit.channel_name ?? "Unknown"}`);
+  console.log(`Published:  ${hit.published_at?.slice(0, 10) ?? "Unknown"}`);
+  console.log(`Transcript: ${hit.source_label ?? "Unknown"}`);
+  const watch = new URL(hit.watch_url, "https://arcmira.com").href;
+  console.log(`Watch:      ${watch}\n--\n`);
 }
-
 ```
 
-**Sample console output**
-
-The script prints every returned passage in full. Below is an excerpt from result 13 of the October 16, 2026 run, wrapped for readability. `...` marks omitted output. Your results will vary.
+**Sample output** (excerpt from result 13 of an October 16, 2026 run; read `hits.chunks` in code):
 
 ```text
 GPU demand (20 passages)
@@ -153,17 +165,13 @@ Watch:      https://arcmira.com/watch?v=wDWgNOpna90&t=2428
 ...
 ```
 
-Use `hits.chunks` directly for further analysis; the logging above is for inspection.
+**Find evidence that could change your mind.** Start with demand, then test customer commitments, margins, financing, and conflicting claims in a timestamped research brief ([research workflow guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search)).
 
-**Find evidence that could change your mind.** Strong demand is the beginning of the investigation. Follow the other results into customer commitments, margins, and financing, compare conflicting claims, and build a research brief with timestamped sources. Learn how in our [research workflow guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search).
-
-The newest 30 days of indexed conversations, webhooks, sponsor rows, and higher monthly limits require a paid plan starting at $20/month. Not ready for a paid plan? [Tell us why and what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan). Missing a channel or industry you need? [Help shape the index](https://arcmira.com/docs/feedback#help-shape-the-index) or run `arcmira feedback`.
+Missing a channel or not ready for a paid plan? [Help shape the index](https://arcmira.com/docs/feedback#help-shape-the-index), [tell us what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan), or run `arcmira feedback`.
 
 ## Transcribe any YouTube video
 
-Pull a transcript with timestamps for any public YouTube video ID or URL, whether or not it is already in the search index. Captions use `4cr/15min` from the same 300-credit free monthly balance as search, Premium, and alerts.
-
-**Keep the names your research depends on.** Misheard company and product names send downstream agents to the wrong entity. Use `quality: "premium"` (`60cr/15min`) for speaker labels and the 21:1 name-accuracy advantage (tested on name disagreements across 167 tech and finance videos, not overall word accuracy).
+Pull a timestamped transcript for any public YouTube video ID or URL. Captions (`4cr/15min`) and Premium (`60cr/15min`) draw from the same monthly credit balance. Use `quality: "premium"` so misheard company and product names do not send downstream agents to the wrong entity (the 21:1 figure measures disputed names across 167 videos, not overall word accuracy).
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -175,13 +183,11 @@ if (transcript.state === "ready") {
 }
 ```
 
-Get a free cost estimate with `client.transcripts.quote({ video_id })`, then read with `quality: "premium"`. Premium uses credits from your plan, then your on-demand budget. If `pending`, poll after `job.next_poll_seconds`. [Premium states, polling, and retries](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#premium-transcripts).
+Check transcription pricing first with `client.transcripts.quote({ video_id })`, then read with `quality: "premium"`. Premium draws from your plan balance, then your on-demand budget. If `pending`, poll after `job.next_poll_seconds` ([Premium states, polling, and retries](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#premium-transcripts)).
 
-## Set up YouTube monitoring for your company
+## Monitor company mentions
 
-Follow 2 names and get up to 12 alerts a month on a free account, if you use all 300 monthly credits for alerts. Each alert uses 25 credits once per occurrence, regardless of delivery channels or recipients. Get alerts as new mentions are analyzed, by email or [Slack](https://arcmira.com/docs/monitors#delivery), or use a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan.
-
-Follow your company or a competitor in newly analyzed YouTube videos and podcasts. Replace `PlanetScale` and `you@example.com` below. External email recipients must confirm before delivery.
+Track 2 names on Free (25 credits once per occurrence across all recipients, up to 12 alerts/mo from your 300-credit pool) by email or [Slack](https://arcmira.com/docs/monitors#delivery), or add a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan. Alerts fire as new episodes are analyzed; external email recipients must confirm before delivery.
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -201,28 +207,25 @@ for (const result of results) {
 }
 ```
 
-This creates a monitor and tracker in your account. Check each `attached` result. Alerts cover newly analyzed episodes published within the last 14 days. For retries of writes, reuse the same `Idempotency-Key`.
+Check each `attached` result. Alerts cover newly analyzed episodes published within the last 14 days. For write retries, reuse the same `Idempotency-Key`.
 
 ## Use Arcmira with an AI agent
 
-For tasks such as "pull YouTube transcripts", "find quotes with timestamps", "research podcast sponsors", or "monitor company mentions", connect the [Arcmira MCP server](https://github.com/arcmira/mcp). It gives your agent the same API and 12 task skills.
+`arcmira setup` lets you choose which coding agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, and Claude Desktop. It connects the [Arcmira MCP server](https://github.com/arcmira/mcp) (`https://mcp.arcmira.com/mcp`) and installs 12 task skills with updates on (`arcmira skills sync` to refresh, `arcmira skills list` to inspect).
 
-Add `"use arcmira"` to any question to send it to Arcmira first.
-
-```sh
-npm i -g arcmira && arcmira setup
-```
-
-Setup lets you choose which coding agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, and Claude Desktop. It connects `https://mcp.arcmira.com/mcp` and installs all 12 skills with updates on. The [agent index](https://arcmira.com/llms.txt) links to current API and citation guidance.
+- **12 skills** `arcmira`, `find-quotes`, `what-did-they-say`, `person-research`, `company-watch`, `brand-mention-monitoring`, `compare-shows`, `sponsor-research`, `youtube-transcript-search`, `podcast-transcript-search`, `youtube-clip-finder`, `youtube-clipper`.
+- **Agent boundaries** `search`, `resolve`, `mentions`, `sponsors`, `recommendations`, and `quote` are read-only; `transcripts get --quality premium` spends credits from your plan then on-demand budget; `monitors`, `trackers`, and `feedback` write to your account and accept `Idempotency-Key`. Preserve timestamped Watch links and distinguish captions from Premium in every answer ([llms.txt](https://arcmira.com/llms.txt)).
 
 ## Command line, telemetry, and local clips
 
 ```sh
-arcmira search "TSMC" --limit 5
-arcmira transcripts get dQw4w9WgXcQ --quality premium
+arcmira status
+arcmira search "TSMC" --limit 5 --json
+arcmira docs "recurring sponsors"
 arcmira feedback "Need the full catalogue of 200 specific fintech channels please email me!" --category missing
-arcmira help
 ```
+
+Exit codes: `0` ok, `1` API or network error, `2` bad input or a name where an ID belongs, `4` Premium still transcribing. Pass `--json` for raw JSON on stdout and structured JSON errors on stderr.
 
 For optional local MP4 clipping up to 1080p on your own computer with open-source software (Apache-2.0), confirm you have the rights to the video first. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers. See [CLI commands and options](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line).
 
@@ -235,6 +238,6 @@ For optional local MP4 clipping up to 1080p on your own computer with open-sourc
 - [Python SDK](https://github.com/arcmira/python).
 - [Release notes](https://github.com/arcmira/arcmira/blob/master/CHANGELOG.md).
 
-Zero runtime dependencies. Node.js 18+ supports ESM and CommonJS. [Deno installation](https://jsr.io/@arcmira/sdk). For Workers, pass your API key from a server-side binding. Keep API keys on the server in browser applications.
+Node.js 18+ (ESM and CommonJS) and [Deno](https://jsr.io/@arcmira/sdk). Pass `ARCMIRA_API_KEY` from a server-side env or Workers binding; keep API keys off browsers. Failed calls throw typed errors with `err.body.error` (`code`, `gate`, `unlock.url`), and `402`/`403` plan or budget blocks never charge credits.
 
 Apache-2.0. [Source](https://github.com/arcmira/arcmira) · [License](https://github.com/arcmira/arcmira/blob/master/LICENSE).
