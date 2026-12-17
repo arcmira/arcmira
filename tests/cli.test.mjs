@@ -187,9 +187,13 @@ test("mentions exposes the list filters supported by the SDK", async () => {
     const brief = await arcmira(["mentions", "--entity", "ent_14", "--details", "brief"]);
     assert.equal(brief.code, 0, brief.stderr);
     assert.equal(fake.requests.at(-1).query.details, undefined);
-    const direct = await arcmira(["mentions", "--entity", "ent_14", "--is-appearance"]);
+    const direct = await arcmira(["mentions", "ent_14", "--is-appearance"]);
     assert.equal(direct.code, 0, direct.stderr);
+    assert.equal(fake.requests.at(-1).query.entity_id, "ent_14");
     assert.equal(fake.requests.at(-1).query.is_appearance, "true");
+    const badName = await arcmira(["mentions", "Ramp"]);
+    assert.equal(badName.code, 2);
+    assert.match(badName.stderr, /mentions takes an entity id/);
 });
 
 test("kind maps to the API's class; all sends none", async () => {

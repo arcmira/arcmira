@@ -63,7 +63,7 @@ Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira Premium
 Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 ```
 
-**Speaker-labeled Premium** (`60cr/15min`) beats YouTube auto-captions **21:1** on disputed names (`Palantir` vs `Palanteer`, `Dario Amodei` vs `Daario Amodai`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)). Check transcription pricing on any video with `arcmira transcripts quote <youtube-url>`.
+**Speaker-labeled Premium** (`60cr/15min`) beats YouTube auto-captions **21:1** on disputed names (`Satya Nadella` vs `Satanella`, `Palantir` vs `Palunteer`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)). Check transcription pricing on any video with `arcmira transcripts quote <youtube-url>`.
 
 - **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and 2 monitored names via email or Slack.
 - **Pro & Pro+ (`$20` or `$60/mo`)** Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, webhooks, recurring sponsor rows, and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
@@ -87,7 +87,7 @@ Entity filters take ids. Resolve names first; explain a `suggested` match and as
 
 ## Search YouTube videos and podcast transcripts for quotes
 
-Find what people are saying about a company, product, or idea across YouTube videos and podcasts. Search phrases such as `GPU demand`, `GPU financing`, or `inference costs`; narrow by speaker, company, channel, or date as your question develops. Start with GPU demand over the last 60 days.
+Find what people are saying about a company, product, person, or idea across YouTube videos and podcasts. Search phrases such as `GPU demand`, `GPU financing`, or `inference costs`; narrow by speaker, company, channel, or date as your question develops. Start with GPU demand over the last 60 days.
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -213,7 +213,7 @@ Add `"use arcmira"` to any question to send it to Arcmira first.
 npm i -g arcmira && arcmira setup
 ```
 
-Setup detects 20 coding agents, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, and Claude Desktop. It connects `https://mcp.arcmira.com/mcp` and installs all 12 skills with updates on. The [agent index](https://arcmira.com/llms.txt) links to current API and citation guidance.
+Setup lets you choose which coding agents to install to, including Claude Code, Codex, Grok Build (Cursor), Antigravity, OpenCode, Hermes Agent, T3 Code, VS Code, Gemini CLI, and Claude Desktop. It connects `https://mcp.arcmira.com/mcp` and installs all 12 skills with updates on. The [agent index](https://arcmira.com/llms.txt) links to current API and citation guidance.
 
 ## Command line, telemetry, and local clips
 

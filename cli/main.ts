@@ -933,11 +933,11 @@ const COMMANDS: Record<string, Command> = {
         section: "data",
         operations: ["list_mentions"],
         summary: "Catalog rows of where an entity was mentioned, newest first.",
-        usage: "mentions --entity ent_... [--channel UC...] [--appearance mentions|appearances|both] [--details brief|full] [--after DATE] [--before DATE] [--limit N] [--cursor C]",
-        examples: ["arcmira mentions --entity ent_14 --channel UC-DRzaGnL_vtBUpCFH5M0tg", "arcmira mentions --entity ent_14 --appearance appearances --details full", "arcmira mentions --entity ent_14 --after 2026-08-01 --before 2026-09-01"],
-        positionals: "none",
+        usage: "mentions <ent_...> [--channel UC...] [--appearance mentions|appearances|both] [--details brief|full] [--after DATE] [--before DATE] [--limit N] [--cursor C]",
+        examples: ["arcmira mentions ent_14 --channel UC-DRzaGnL_vtBUpCFH5M0tg", "arcmira mentions ent_14 --appearance appearances --details full", "arcmira mentions --entity ent_14 --after 2026-08-01 --before 2026-09-01"],
+        positionals: "optional",
         options: {
-            entity: { type: "string", short: "e", help: "Entity, by ent_ id. Required. arcmira resolve <name> prints it." },
+            entity: { type: "string", short: "e", help: "Entity, by ent_ id (or pass it as the first argument). arcmira resolve <name> prints it." },
             channel: { type: "string", short: "c", help: "Only this channel, by YouTube channel id (UC...)." },
             q: { type: "string", help: "Only mentions whose indexed text matches this query." },
             sentiment: { type: "string", oneOf: ["positive", "neutral", "negative"], help: "Sentiment filter." },
@@ -948,12 +948,18 @@ const COMMANDS: Record<string, Command> = {
             ...limit(100, "Rows to return, 1 to 100. Default 10."),
             ...cursor,
         },
-        run: async ({ client, values: v }) => {
-            if (!str(v.entity)) throw new UsageError("mentions needs --entity, an ent_ id", "missing_entity", "arcmira resolve <name>");
+        run: async ({ client, positionals, values: v }) => {
+            const positional = positionals[0];
+            const flagged = str(v.entity);
+            if (positional && flagged && positional !== flagged) {
+                throw new UsageError(`mentions got two different entities ("${positional}" and "${flagged}")`, "invalid_option");
+            }
+            const entity_id = positional ?? flagged;
+            if (!entity_id) throw new UsageError("mentions needs an ent_ id: arcmira mentions ent_14", "missing_entity", "arcmira resolve <name>");
             const appearance = str(v.appearance);
             if (appearance && v["is-appearance"] === true) throw new UsageError("use either --appearance or --is-appearance, not both", "invalid_option");
             const page = await client.mentions.list({
-                entity_id: str(v.entity)!,
+                entity_id,
                 channel_id: str(v.channel),
                 q: str(v.q),
                 sentiment: str(v.sentiment) as Arcmira.ListMentionsRequestSentiment | undefined,
@@ -2022,7 +2028,7 @@ function validate(name: string, command: Command, values: Values, positionals: s
     }
     for (const key of ["entity", "about", "by"]) if (key in command.options) for (const value of many(values[key])) needId(value, "entity", `--${key}`);
     if ("channel" in command.options) for (const value of many(values.channel)) needId(value, "channel", "--channel");
-    if (name === "momentum" || name === "recommendations") for (const p of positionals) needId(p, "entity", name);
+    if (name === "momentum" || name === "recommendations" || name === "mentions") for (const p of positionals) needId(p, "entity", name);
     if (name === "sponsors" || name === "episodes" || (name === "status" && positionals[0])) needId(positionals[0], "channel", name);
     if (name === "trackers create") {
         if (!values.type) throw new UsageError("trackers create needs --type: person, organization (or org), product, topic or channel", "missing_type");
