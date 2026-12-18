@@ -33,7 +33,7 @@ test("raw selector Ctrl+C cancels cleanly", async () => {
     await assert.rejects(run(["\u0003"]), (error) => error instanceof SetupCancelledError);
 });
 
-test("raw selector with activeId pins active ADE first in green, grays others, Enter blasts active, and 'a' selects all", async () => {
+test("raw selector with activeId pins active ADE first in green and pre-selects all detected agents", async () => {
     const prevNoColor = process.env.NO_COLOR;
     const prevForce = process.env.FORCE_COLOR;
     delete process.env.NO_COLOR;
@@ -50,20 +50,20 @@ test("raw selector with activeId pins active ADE first in green, grays others, E
             return { chosen, rendered };
         };
 
-        // Enter immediately selects ONLY active ADE (sorted to top row in green, others grey)
-        const onlyActive = await runWithActive(["\r"]);
-        assert.deepEqual(onlyActive.chosen.map((h) => h.id), ["gemini"]);
-        assert.ok(onlyActive.rendered.indexOf("gemini (active)") < onlyActive.rendered.indexOf("claude-code"));
-        assert.match(onlyActive.rendered, /\x1b\[32m●\x1b\[0m \x1b\[32m\x1b\[1mgemini \(active\)/);
-        assert.match(onlyActive.rendered, /\x1b\[2m○\x1b\[0m \x1b\[2mclaude-code/);
+        // Enter immediately installs all detected agents with active ADE pinned first in bold green
+        const allSelected = await runWithActive(["\r"]);
+        assert.deepEqual(allSelected.chosen.map((h) => h.id), ["gemini", "claude-code", "codex"]);
+        assert.ok(allSelected.rendered.indexOf("gemini (active)") < allSelected.rendered.indexOf("claude-code"));
+        assert.match(allSelected.rendered, /\x1b\[32m●\x1b\[0m \x1b\[32m\x1b\[1mgemini \(active\)/);
+        assert.match(allSelected.rendered, /\x1b\[32m●\x1b\[0m \x1b\[32mclaude-code/);
 
-        // Down + Space + Enter selects active ADE + row #2
-        const activePlusSecond = await runWithActive(["\u001b[B", " ", "\r"]);
-        assert.deepEqual(activePlusSecond.chosen.map((h) => h.id), ["gemini", "claude-code"]);
+        // Down + Space + Enter opts out row #2 while keeping active ADE and #3
+        const withoutSecond = await runWithActive(["\u001b[B", " ", "\r"]);
+        assert.deepEqual(withoutSecond.chosen.map((h) => h.id), ["gemini", "codex"]);
 
-        // 'a' + Enter blasts every detected agent
-        const blastAll = await runWithActive(["a", "\r"]);
-        assert.deepEqual(blastAll.chosen.map((h) => h.id), ["gemini", "claude-code", "codex"]);
+        // 'a' toggles all off, second 'a' toggles all back on
+        const toggleBackOn = await runWithActive(["a", "a", "\r"]);
+        assert.deepEqual(toggleBackOn.chosen.map((h) => h.id), ["gemini", "claude-code", "codex"]);
     } finally {
         if (prevNoColor === undefined) delete process.env.NO_COLOR; else process.env.NO_COLOR = prevNoColor;
         if (prevForce === undefined) delete process.env.FORCE_COLOR; else process.env.FORCE_COLOR = prevForce;
@@ -78,30 +78,39 @@ function mcpHosts() {
     ];
 }
 
-test("MCP picker pins active host and starts with only it selected", async () => {
+test("MCP picker pins active host first and pre-selects all detected MCP hosts", async () => {
     const input = new PassThrough(); input.setRawMode = () => input;
     const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
     const promise = selectMcpAgentsInteractive(mcpHosts(), input, output, { activeId: "gemini" });
     input.write("\r");
-    assert.deepEqual((await promise).map((host) => host.id), ["gemini"]);
+    assert.deepEqual((await promise).map((host) => host.id), ["gemini", "claude-code", "codex"]);
 });
 
-test("MCP picker starts empty without active host, Enter skips cleanly, and a toggles all", async () => {
+test("MCP picker pre-selects all hosts without active host, Enter installs all, and a/Esc skips cleanly", async () => {
+    let renderedAll = "";
+    const inAll = new PassThrough(); inAll.setRawMode = () => inAll;
+    const outAll = new Writable({ write(chunk, _encoding, callback) { renderedAll += chunk.toString("utf8"); callback(); } });
+    const pAll = selectMcpAgentsInteractive(mcpHosts(), inAll, outAll);
+    inAll.write("\u001b[C"); // Right arrow must not cancel or toggle
+    inAll.write("\u001b[5~"); // PageUp must not cancel
+    inAll.write("\r");
+    assert.deepEqual((await pAll).map((host) => host.id), ["claude-code", "codex", "gemini"]);
+    assert.match(renderedAll, /Enter installs 3 selected/);
+
     let renderedEmpty = "";
     const inEmpty = new PassThrough(); inEmpty.setRawMode = () => inEmpty;
     const outEmpty = new Writable({ write(chunk, _encoding, callback) { renderedEmpty += chunk.toString("utf8"); callback(); } });
     const pEmpty = selectMcpAgentsInteractive(mcpHosts(), inEmpty, outEmpty);
-    inEmpty.write("\u001b[C"); // Right arrow must not cancel or toggle
-    inEmpty.write("\u001b[5~"); // PageUp must not cancel
+    inEmpty.write("a"); // Toggle all off
     inEmpty.write("\r");
     assert.deepEqual(await pEmpty, []);
     assert.match(renderedEmpty, /Enter\/Esc skips MCP/);
 
-    const input = new PassThrough(); input.setRawMode = () => input;
-    const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
-    const promise = selectMcpAgentsInteractive(mcpHosts(), input, output);
-    input.write("a"); input.write("\r");
-    assert.deepEqual((await promise).map((host) => host.id), ["claude-code", "codex", "gemini"]);
+    const inEsc = new PassThrough(); inEsc.setRawMode = () => inEsc;
+    const outEsc = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const pEsc = selectMcpAgentsInteractive(mcpHosts(), inEsc, outEsc);
+    inEsc.write("\u001b");
+    assert.deepEqual(await pEsc, []);
 });
 
 test("MCP Yes/No prompt treats n, q, and Escape as a clean skip, ignores Left/Right arrows, and renders banner", async () => {

@@ -520,7 +520,7 @@ export async function promptInstallMcpInteractive(
     let settled = false;
     let resolvePromise: ((result: McpPromptResult) => void) | undefined;
     const choices = [
-        ["Yes", "Choose which installed agents get MCP"],
+        ["Yes", "Install remote MCP into detected agents (edit list next)"],
         ["No", "Finish with CLI + skills only"],
     ] as const;
     const cleanup = () => {
@@ -568,7 +568,7 @@ export async function promptInstallMcpInteractive(
     return promise;
 }
 
-/** Select only installed MCP-capable hosts. Active ADE is the sole default selection (0 selected when no active ADE). */
+/** Select only installed MCP-capable hosts. All detected MCP hosts start selected, with any active ADE pinned first. */
 export async function selectMcpAgentsInteractive(
     detected: Host[],
     input: TtyInput = process.stdin,
@@ -594,7 +594,7 @@ export async function selectMcpAgentsInteractive(
         if (host.mcp.kind === "cli") return host.id === "codex" ? "~/.codex/config.toml" : `${host.mcp.bin} config`;
         return "manual";
     };
-    const selected = new Set<AgentId>(activeId ? [activeId] : []);
+    const selected = new Set<AgentId>(visible.map((host) => host.id));
     const nameWidth = Math.min(30, Math.max(12, ...visible.map((h) => (h.id === activeId ? `${h.name} (active)` : h.name).length)) + 2);
     let cursor = 0;
     let pending = "";
@@ -662,10 +662,9 @@ export async function selectMcpAgentsInteractive(
 }
 
 /**
- * One-screen raw-mode selector. When `activeId` matches a detected host, it pins that active ADE
- * at the top in green (pre-selected) with the rest below in grey so Enter blasts the active ADE
- * immediately, Space toggles extras, and `a` toggles all. Without an active ADE, all detected hosts
- * start selected in canonical flagship priority order.
+ * One-screen raw-mode selector. All detected hosts start selected in canonical flagship priority
+ * order, with any active ADE pinned at the top in green bold so Enter installs everywhere at once,
+ * Space toggles individual agents, and `a` toggles all.
  */
 export async function selectAgentsInteractive(
     detected: Host[],
@@ -692,7 +691,7 @@ export async function selectAgentsInteractive(
     const home = process.env.HOME || process.env.USERPROFILE || homedir();
     const rowName = (host: Host) => (host.id === activeId ? `${host.name} (active)` : host.name);
     const nameWidth = Math.min(activeId ? 28 : 22, Math.max(12, ...visible.map((h) => rowName(h).length)) + 2);
-    const selected = activeId ? new Set<AgentId>([activeId]) : new Set(visible.map((host) => host.id));
+    const selected = new Set<AgentId>(visible.map((host) => host.id));
     let cursor = 0;
     let raw = false;
     let settled = false;
@@ -723,9 +722,7 @@ export async function selectAgentsInteractive(
         const header = activeId
             ? `${bold("Arcmira setup")}  ${green(`Active: ${visible[0].name}`)} ${dim(`· Detected ${visible.length} local agents`)}`
             : `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} local agents · Global + Canonical Symlink`)}`;
-        const controls = activeId
-            ? dim("Enter installs selected · Space toggles · ↑/↓ move · a selects all · q cancels")
-            : dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels");
+        const controls = dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels");
         const lines = [
             header,
             controls,
