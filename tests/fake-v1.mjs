@@ -93,7 +93,23 @@ const ROUTES = [
         return [200, b];
     }],
     ["GET", /^\/v1\/mentions\/counts$/, () => [200, body("count_mentions")]],
-    ["GET", /^\/v1\/entities\/([^/]+)\/momentum$/, (m) => (m[1] === "ent_402" ? [402, gateBody()] : [200, body("get_entity_momentum")])],
+    ["GET", /^\/v1\/entities\/([^/]+)\/momentum$/, (m, url) => {
+        if (m[1] === "ent_402") return [402, gateBody()];
+        const b = body("get_entity_momentum");
+        const days = Number(url.searchParams.get("days") || "30");
+        b.window.days = days;
+        if (days !== 30) {
+            b.volume.mentions_30d = 151;
+            b.volume.mentions_prior_30d = 151;
+            b.volume.delta_30d_absolute = 0;
+            b.volume.delta_30d_pct = 0;
+            b.volume.mentions_window = 410;
+            b.volume.mentions_prior_window = 245;
+            b.volume.delta_window_absolute = 165;
+            b.volume.delta_window_pct = 67.3;
+        }
+        return [200, b];
+    }],
     ["GET", /^\/v1\/recommendations$/, (_m, url) => {
         if (url.searchParams.get("entity_id") === "ent_402") return [402, gateBody()];
         const b = body("list_recommendations");

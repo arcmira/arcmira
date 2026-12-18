@@ -506,6 +506,7 @@ const FIRST_PROMPT = "Use Arcmira: has TBPN mentioned Ramp this month? Resolve b
 type SetupAgentSummary = {
     id: AgentId;
     name: string;
+    active?: boolean;
     ok: boolean;
     skipped?: boolean;
     mcp: string;
@@ -515,7 +516,7 @@ type SetupAgentSummary = {
 
 type SetupResult = {
     dry_run: boolean;
-    non_interactive_dry_run?: boolean;
+    active_agent?: AgentId;
     auth: Auth["kind"];
     mcp_wired: boolean;
     canonical?: string;
@@ -635,21 +636,28 @@ async function signInInteractively(baseUrl: string, why: string): Promise<string
 }
 
 async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupResult> {
-    const { MARKETPLACE, abbrevHome, apply, describe, hosts, installCanonicalSkillsDetailed, normalizeAgentId, plan, readCanonicalSkills, readSkillLock, recordPluginSkillLock, redact, selectAgentsInteractive, SetupCancelledError, writeRecord } = loadSetup();
+    const { MARKETPLACE, abbrevHome, apply, describe, detectActiveAde, hosts, installCanonicalSkillsDetailed, normalizeAgentId, plan, readCanonicalSkills, readSkillLock, recordPluginSkillLock, redact, selectAgentsInteractive, SetupCancelledError, writeRecord } = loadSetup();
     const bundledSkills = getSkills();
-    const nonInteractiveDefaultDryRun = !interactive() && !v["dry-run"] && !v.yes && !v.json;
-    const dryRun = Boolean(v["dry-run"]) || nonInteractiveDefaultDryRun;
+    const dryRun = Boolean(v["dry-run"]);
     const only = [...new Set([...many(v.only), ...many(v.agent)].map((id) => normalizeAgentId(id as AgentId)))];
     const excluded = new Set(many(v["exclude-agent"]).map((id) => normalizeAgentId(id as AgentId)));
     const all = hosts();
     const detected = all.filter((h) => h.present);
+    const detectedActive = detectActiveAde(process.env);
     let selected = (only.length > 0 ? all.filter((h) => only.includes(h.id)) : detected).filter((h) => !excluded.has(h.id));
     if (selected.length === 0) {
         throw new UsageError(`found none of ${all.map((h) => h.name).join(", ")} on this machine`, "no_agents", `arcmira setup --only ${AGENTS[0]}`);
     }
+    const activeId = detectedActive && selected.some((h) => h.id === detectedActive) ? detectedActive : undefined;
+    if (activeId) {
+        selected = [
+            ...selected.filter((h) => h.id === activeId),
+            ...selected.filter((h) => h.id !== activeId),
+        ];
+    }
     let pickedInteractively = false;
     if (interactive() && !v.yes && !v.json && !dryRun && only.length === 0) {
-        selected = await selectAgentsInteractive(selected);
+        selected = await selectAgentsInteractive(selected, process.stdin, process.stderr, { activeId });
         if (selected.length === 0) throw new SetupCancelledError();
         pickedInteractively = true;
     }
@@ -705,7 +713,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     const actions = plan(selected, auth, skills);
     if (v["no-mcp"]) for (let i = actions.length - 1; i >= 0; i--) if (actions[i].target === "mcp" || actions[i].target === "plugin") actions.splice(i, 1);
     if (v["no-skills"]) for (let i = actions.length - 1; i >= 0; i--) if (actions[i].target === "skill") actions.splice(i, 1);
-    const changes = actions.filter((a) => a.kind === "run" || a.kind === "json" || a.kind === "yaml" || a.kind === "file");
+    const changes = actions.filter((a) => a.kind === "run" || a.kind === "json" || a.kind === "yaml" || a.kind === "toml" || a.kind === "file");
     if (canAsk && !pickedInteractively && changes.length > 0) {
         for (const action of changes) console.error(describe(action, auth, true));
         const answer = await ask("Apply these changes? [Y/n] ");
@@ -734,7 +742,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         }
     }
 
-    const connected = new Set(actions.filter((a) => (a.target === "mcp" || a.target === "plugin") && (a.kind === "run" || a.kind === "json" || a.kind === "yaml" || a.kind === "unchanged")).map((a) => a.host));
+    const connected = new Set(actions.filter((a) => (a.target === "mcp" || a.target === "plugin") && (a.kind === "run" || a.kind === "json" || a.kind === "yaml" || a.kind === "toml" || a.kind === "unchanged")).map((a) => a.host));
     const pluginHostIds = selected
         .filter((h) => Boolean(h.plugin) && auth.kind === "oauth" && !v["no-mcp"] && connected.has(h.id))
         .map((h) => h.id);
@@ -820,7 +828,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
             skillsDesc = undefined; // plugin carries skills
         }
         const combinedMcp = mcpSimple && skillsDesc ? "MCP" : mcp;
-        return { id: host.id, name: host.name, ok, mcp: combinedMcp, skills: skillsDesc, notes };
+        return { id: host.id, name: host.name, ...(host.id === activeId ? { active: true } : {}), ok, mcp: combinedMcp, skills: skillsDesc, notes };
     });
     if (skillReport && skippedUniversalHosts.length > 0) {
         const canonicalShort = abbrevHome(skillReport.canonical, home);
@@ -850,13 +858,25 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         const uiSignInHosts: typeof selected = [];
         for (const h of selected) {
             if (!connected.has(h.id)) continue;
+            if (h.id === activeId) {
+                if (h.id === "claude-code") {
+                    next.push("Claude Code (active): run /mcp and Authenticate (or restart Claude Code if the plugin just installed).");
+                } else if (h.id === "t3-code") {
+                    next.push("T3 Code (active): open Settings -> MCP Servers, sign in to arcmira, then start a new thread.");
+                } else if (directCliIds.has(h.id)) {
+                    next.push(`${h.name} (active): ${h.signIn}`);
+                } else {
+                    next.push(`${h.name} (active): reload/reopen if needed, open MCP settings, and connect arcmira.`);
+                }
+                continue;
+            }
             if (directCliIds.has(h.id)) next.push(`${h.name}: ${h.signIn}`);
             else uiSignInHosts.push(h);
         }
         if (uiSignInHosts.length === 1) {
             next.push(uiSignInHosts[0].signIn);
         } else if (uiSignInHosts.length > 1) {
-            next.push(`Reload app if needed, then open settings and connect arcmira: ${uiSignInHosts.map((h) => h.name).join(", ")}.`);
+            next.push(`Reload app if needed, then connect arcmira in settings: ${uiSignInHosts.map((h) => h.name).join(", ")}.`);
         }
     } else if (auth.kind === "key" && connected.has("codex")) {
         next.push("Codex: export ARCMIRA_API_KEY in the shell that starts Codex; it reads the key from there.");
@@ -864,7 +884,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     process.exitCode = failed > 0 ? 1 : 0;
     return {
         dry_run: dryRun,
-        ...(nonInteractiveDefaultDryRun ? { non_interactive_dry_run: true } : {}),
+        ...(activeId ? { active_agent: activeId } : {}),
         auth: auth.kind,
         mcp_wired: connected.size > 0,
         canonical: skillReport ? abbrevHome(skillReport.canonical, home) : undefined,
@@ -1045,11 +1065,29 @@ const COMMANDS: Record<string, Command> = {
             return { momentum: await Promise.all(positionals.map((id) => client.entities.momentum({ id, days: num(v.days) }))) };
         },
         print: ({ momentum }: { momentum: Arcmira.EntityMomentumResponse[] }) => {
+            const fmtPct = (pct: number | null | undefined) => (pct == null ? "n/a" : `${pct > 0 ? "+" : ""}${pct}%`);
+            const fmtAbs = (n: number | null | undefined) => (n == null ? "" : ` (${n > 0 ? "+" : ""}${n})`);
             for (const r of momentum) {
-                const v = r.volume as unknown as Record<string, number>;
-                console.log(`${r.entity.name} (${r.entity.id}): ${r.verdict}  ${r.window.days} days to ${day(r.window.before)}  ${Object.entries(v).map(([k, n]) => `${k}=${n}`).join("  ")}`);
+                const v = r.volume as unknown as Record<string, number | null | undefined>;
+                const parts: string[] = [];
+                if (r.window.days !== 30 && v.mentions_window != null) {
+                    parts.push(`mentions_window=${v.mentions_window}`);
+                    if (v.mentions_prior_window != null) parts.push(`mentions_prior_window=${v.mentions_prior_window}`);
+                    parts.push(`delta_window=${fmtPct(v.delta_window_pct)}${fmtAbs(v.delta_window_absolute)}`);
+                    if (v.mentions_7d != null) parts.push(`mentions_7d=${v.mentions_7d}`);
+                    if (v.total != null) parts.push(`total=${v.total}`);
+                } else {
+                    if (v.mentions_30d != null) parts.push(`mentions_30d=${v.mentions_30d}`);
+                    if (v.mentions_prior_30d != null) parts.push(`mentions_prior_30d=${v.mentions_prior_30d}`);
+                    if ("delta_30d_pct" in v || "delta_30d_absolute" in v) parts.push(`delta_30d=${fmtPct(v.delta_30d_pct)}${fmtAbs(v.delta_30d_absolute)}`);
+                    if (v.mentions_7d != null) parts.push(`mentions_7d=${v.mentions_7d}`);
+                    if (v.mentions_90d != null) parts.push(`mentions_90d=${v.mentions_90d}`);
+                    if (v.total != null) parts.push(`total=${v.total}`);
+                }
+                console.log(`${r.entity.name} (${r.entity.id}): ${r.verdict}  ${r.window.days} days to ${day(r.window.before)}  ${parts.join("  ")}`);
                 for (const s of r.top_shows.slice(0, 5)) console.log(`  ${String(s.mentions).padStart(5)}  ${s.channel_name ?? s.channel_id}`);
                 if (r.paid_vs_organic) console.log(`  paid vs organic: ad reads ${r.paid_vs_organic.ad_reads}, endorsements ${r.paid_vs_organic.endorsements}, organic ${r.paid_vs_organic.organic}`);
+                if (r.note) console.log(`  note: ${r.note}`);
             }
         },
     },
@@ -1500,17 +1538,14 @@ const COMMANDS: Record<string, Command> = {
             const c = ansi();
             if (r.dry_run) {
                 for (const line of r.lines) console.log(line);
-                return note(
-                    r.non_interactive_dry_run
-                        ? "non-interactive shell: nothing changed. Apply: arcmira setup --yes (or --only <agent> --yes)"
-                        : "dry run: nothing changed. Apply: arcmira setup --yes",
-                );
+                return note("dry run: nothing changed. Apply: arcmira setup --yes");
             }
             const maxCol = Math.min(process.stdout.columns || 96, 96);
             if (r.canonical && r.skill_count) {
                 console.log(`${c.green("✓")} ${c.bold("Canonical store")}  ${r.canonical} ${c.dim(`(${r.skill_count} skills)`)}`);
             }
-            const nameWidth = Math.min(21, Math.max(12, ...r.agents.map((a) => a.name.length)) + 2);
+            const displayName = (a: SetupAgentSummary) => (a.active ? `${a.name} (active)` : a.name);
+            const nameWidth = Math.min(r.active_agent ? 26 : 21, Math.max(12, ...r.agents.map((a) => displayName(a).length)) + 2);
             for (const a of r.agents) {
                 if (a.skipped) {
                     console.log(c.dim(`  ○ ${a.name.padEnd(nameWidth)}${a.mcp}`));
@@ -1518,7 +1553,8 @@ const COMMANDS: Record<string, Command> = {
                 }
                 const mark = a.ok ? c.green("✓") : c.yellow("!");
                 const detail = a.skills ? (a.mcp === "MCP" ? `MCP + ${a.skills}` : `${a.mcp} · ${a.skills}`) : a.mcp;
-                console.log(`  ${mark} ${a.name.padEnd(nameWidth)}${detail}`);
+                const label = a.active ? c.green(displayName(a).padEnd(nameWidth)) : displayName(a).padEnd(nameWidth);
+                console.log(`  ${mark} ${label}${detail}`);
                 for (const extra of a.notes) {
                     for (const wrapped of wrapLines(extra, maxCol, "    ", "    ")) console.log(c.dim(wrapped));
                 }
@@ -1544,6 +1580,7 @@ const COMMANDS: Record<string, Command> = {
             console.log("");
             for (const wrapped of wrapLines(`Then ask your agent: "${r.first_prompt}"`, maxCol, "  ", "")) console.log(wrapped);
             console.log(c.dim("Undo anytime: arcmira skills remove"));
+            console.log(c.dim("Other agents: npx add-mcp https://mcp.arcmira.com/mcp"));
             if (!r.cli_key && !(r.auth === "oauth" && r.mcp_wired)) {
                 note("The arcmira command line has no key yet: arcmira login you@example.com");
             }
@@ -1825,13 +1862,13 @@ const COMMANDS: Record<string, Command> = {
     },
     clip: {
         section: "any",
-        summary: "Create a local MP4 clip or pair it with Arcmira Clip Studio.",
-        usage: "clip <videoIdOrUrl> --start <time> --end <time> [--quality 1080p|720p|360p] [--studio]",
-        examples: ["arcmira clip dQw4w9WgXcQ --start 120.4 --end 148.2 -o clip.mp4", "arcmira clip dQw4w9WgXcQ --start 2:00 --end 2:30 --studio", "arcmira clip serve --port 47891", "arcmira clip doctor"],
+        summary: "Create a local MP4 clip, open a moment on Arcmira, or pair it with Clip Studio.",
+        usage: "clip <videoIdOrUrl> --start <time> --end <time> [--quality 1080p|720p|360p] [--studio] | clip open <videoIdOrUrl> [--start <time> --end <time>]",
+        examples: ["arcmira clip dQw4w9WgXcQ --start 120.4 --end 148.2 -o clip.mp4", "arcmira clip open dQw4w9WgXcQ --start 120.4 --end 148.2", "arcmira clip dQw4w9WgXcQ --start 2:00 --end 2:30 --studio", "arcmira clip doctor"],
         positionals: "any",
         needsKey: false,
         options: {
-            start: { type: "string", help: "Start timestamp in seconds, MM:SS or HH:MM:SS." }, end: { type: "string", help: "End timestamp." }, output: { type: "string", short: "o", help: "Write an MP4 to this path." }, quality: { type: "string", oneOf: ["1080p", "720p", "360p"], help: "Requested quality." }, exact: { type: "boolean", help: "Trim exact frame boundaries (default when saving with -o)." }, fast: { type: "boolean", help: "Keyframe-aligned stream-copy without trimming boundary frames." }, studio: { type: "boolean", help: "Open this moment in Clip Studio paired with Local Engine." }, port: { type: "string", help: "Loopback port." }, host: { type: "string", help: "Serve host. Must be 127.0.0.1." }, "studio-origin": { type: "string", help: "Clip Studio origin." }, "no-open": { type: "boolean", help: "Do not open a browser." }, "no-skills": { type: "boolean", help: "Skip first-run skills prompt." }, json: { type: "boolean", help: "Print JSON." },
+            start: { type: "string", help: "Start timestamp in seconds, MM:SS or HH:MM:SS." }, end: { type: "string", help: "End timestamp." }, output: { type: "string", short: "o", help: "Write an MP4 to this path." }, quality: { type: "string", oneOf: ["1080p", "720p", "360p"], help: "Requested quality." }, exact: { type: "boolean", help: "Trim exact frame boundaries (default when saving with -o)." }, fast: { type: "boolean", help: "Keyframe-aligned stream-copy without trimming boundary frames." }, studio: { type: "boolean", help: "Open this moment in Clip Studio paired with Local Engine." }, port: { type: "string", help: "Loopback port." }, host: { type: "string", help: "Serve host. Must be 127.0.0.1." }, "no-open": { type: "boolean", help: "Do not open a browser." }, "no-skills": { type: "boolean", help: "Suppress the post-clip setup tip." }, json: { type: "boolean", help: "Print JSON." },
         },
         run: async ({ positionals, values }) => (await import("./clip/index.js")).runClip(positionals, values),
         print: (r: any) => {
@@ -1840,6 +1877,11 @@ const COMMANDS: Record<string, Command> = {
                 return console.log(JSON.stringify(r, null, 2));
             }
             const c = ansi();
+            if (r.open) {
+                console.log(`${c.green("✓")} ${c.bold("Opened in Arcmira Clip Studio")}`);
+                console.log(`  ${c.cyan(r.url)}`);
+                return;
+            }
             if (r.studio) {
                 console.log(`${c.green("✓")} ${c.bold("Arcmira Clip Studio ready")}`);
                 console.log(`  ${c.cyan(r.url)}`);
@@ -1872,7 +1914,10 @@ const COMMANDS: Record<string, Command> = {
                 : (r.mode ?? (r.exact ? "smart-cut" : "stream-copy"));
             console.log(`${c.green("✓")} ${c.bold("Saved")} ${dest}`);
             console.log(`  ${dims} H.264/AAC · ${dur}s · ${mb} MB · faststart · ${mode} ${c.dim(`(${elapsed}s)`)}`);
-            console.log(`  ${c.dim("Open in Studio:")} arcmira clip ${r.videoId} --start ${r.start} --end ${r.end} --studio`);
+            console.log(`  ${c.dim("Open on Arcmira:")} arcmira clip open ${r.videoId} --start ${r.start} --end ${r.end}`);
+            if (r.setupTip) {
+                console.log(`  ${c.dim("Tip: connect Arcmira MCP + skills to your coding agents with: arcmira setup")}`);
+            }
         },
     },
     feedback: {

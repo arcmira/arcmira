@@ -541,3 +541,31 @@ test("invalidateVisitorCache evicts disk yt-visitor.json cleanly on 403/410 retr
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("arcmira clip open builds site watch URL without daemon and hides --studio-origin from public CLI", async () => {
+    const res = await run(process.execPath, [bin, "clip", "open", "dQw4w9WgXcQ", "--start", "120.4", "--end", "148.2", "--no-open", "--json"]);
+    const parsed = JSON.parse(res.stdout);
+    assert.deepEqual(parsed, {
+        ok: true,
+        open: true,
+        videoId: "dQw4w9WgXcQ",
+        start: 120.4,
+        end: 148.2,
+        url: "https://arcmira.com/watch?v=dQw4w9WgXcQ&clip=1&start=120.4&end=148.2&src=cli",
+    });
+
+    // Leading-hyphen video ID + env-only ARCMIRA_STUDIO_ORIGIN override
+    const preview = await run(process.execPath, [bin, "clip", "open", "-9LFj6YOK2U", "--start", "10", "--no-open", "--json"], {
+        env: { ...process.env, ARCMIRA_STUDIO_ORIGIN: "https://preview.arcmira.com/" },
+    });
+    assert.equal(JSON.parse(preview.stdout).url, "https://preview.arcmira.com/watch?v=-9LFj6YOK2U&clip=1&start=10&src=cli");
+
+    // --studio-origin is hidden from public --help and rejected as an unknown CLI option
+    const clipHelp = await run(process.execPath, [bin, "clip", "--help"]);
+    assert.doesNotMatch(clipHelp.stdout, /--studio-origin/);
+    assert.match(clipHelp.stdout, /clip open/);
+    await assert.rejects(
+        run(process.execPath, [bin, "clip", "open", "dQw4w9WgXcQ", "--studio-origin", "https://evil.example", "--no-open"]),
+        (err) => err.code === 2 && /Unknown option '--studio-origin'/.test(err.stderr),
+    );
+});

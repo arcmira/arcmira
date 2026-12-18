@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync, symlinkSync, lstatSync, unlinkSync, rmSync } from "node:fs";
 import { homedir, platform, tmpdir } from "node:os";
-import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { AGENTS, type AgentId } from "./agents";
 export { AGENTS, type AgentId };
 
@@ -350,10 +350,12 @@ export type Auth = { kind: "oauth" } | { kind: "key"; key: string };
 type McpStore =
     /** The host's own CLI owns the config (Claude Code's ~/.claude.json, Codex's TOML): ask it, then tell it. */
     | { kind: "cli"; bin: string; found?: string; has: string[]; add: (auth: Auth) => string[] }
-    /** A JSON file the host reads; `field` holds the servers object. */
-    | { kind: "json"; path: string; field: "mcpServers" | "servers" | "mcp"; entry: (auth: Auth) => Record<string, unknown> }
-    /** A YAML file the host reads; `section` holds the mapping of named servers (e.g. Hermes config.yaml `mcp_servers`). */
+    /** A JSON file the host reads; `field` (supports dotted paths like `mcp.servers`) holds the servers object. */
+    | { kind: "json"; path: string; field: string; entry: (auth: Auth) => Record<string, unknown> }
+    /** A YAML file the host reads; `section` holds the mapping of named servers (e.g. Hermes `mcp_servers`, Goose `extensions`). */
     | { kind: "yaml"; path: string; section: string; lines: (auth: Auth) => string[] }
+    /** A TOML file the host reads; `section` holds named server tables (e.g. Grok Build CLI `[mcp_servers.arcmira]`). */
+    | { kind: "toml"; path: string; section: string; lines: (auth: Auth) => string[] }
     /** No file or command to write: the user adds the connector in the app. */
     | { kind: "manual"; steps: string[] };
 
@@ -383,16 +385,112 @@ export class SetupCancelledError extends Error {
 export type TtyInput = NodeJS.ReadStream & { setRawMode?: (mode: boolean) => void };
 export type TtyOutput = NodeJS.WriteStream;
 
+const ACTIVE_AGENT_ALIASES: Record<string, AgentId> = {
+    claude: "claude-code",
+    "claude-code": "claude-code",
+    cowork: "claude-code",
+    codex: "codex",
+    antigravity: "antigravity",
+    agy: "antigravity",
+    gemini: "gemini",
+    "gemini-cli": "gemini",
+    cursor: "grok-build-cursor",
+    "cursor-cli": "grok-build-cursor",
+    "grok-build-cursor": "grok-build-cursor",
+    grok: "grok-build-cli",
+    "grok-build": "grok-build-cli",
+    "grok-build-cli": "grok-build-cli",
+    opencode: "opencode",
+    hermes: "hermes-agent",
+    "hermes-agent": "hermes-agent",
+    t3: "t3-code",
+    t3code: "t3-code",
+    "t3-code": "t3-code",
+    vscode: "vscode",
+    "github-copilot": "github-copilot",
+    "github-copilot-cli": "github-copilot",
+    windsurf: "windsurf",
+    cascade: "windsurf",
+    cline: "cline",
+    "cline-cli": "cline",
+    zed: "zed",
+    kilo: "kilo-code",
+    kilocode: "kilo-code",
+    "kilo-code": "kilo-code",
+    goose: "goose",
+    droid: "droid",
+    factory: "droid",
+    "factory-droid": "droid",
+    warp: "warp",
+    kimi: "kimi-code-cli",
+    "kimi-code": "kimi-code-cli",
+    "kimi-code-cli": "kimi-code-cli",
+};
+
 /**
- * One-screen raw-mode selector. The stream parameters are injectable so the
- * key loop can be exercised without a real terminal.
+ * Detect the active ADE or coding-agent harness running this shell from environment variables.
+ * Outer desktop harnesses (T3 Code) win over inner provider flags; inner CLI agents win over parent IDE terminals;
+ * VS Code forks (Cursor, Windsurf) win over generic VS Code terminal env vars.
+ */
+export function detectActiveAde(env: NodeJS.ProcessEnv = process.env): AgentId | undefined {
+    const explicit = env.AI_AGENT?.trim().toLowerCase();
+    if (explicit && ACTIVE_AGENT_ALIASES[explicit]) return ACTIVE_AGENT_ALIASES[explicit];
+
+    if (env.T3CODE_THREAD_ID || env.T3CODE_CLI_PATH || env.T3CODE_DESKTOP_HOST_SCOPE || env.T3_ACP_MCP_NODE) return "t3-code";
+    if (env.CLAUDECODE || env.CLAUDE_CODE || env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
+    if (env.CODEX_SANDBOX || env.CODEX_CI || env.CODEX_THREAD_ID) return "codex";
+    if (env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_APP_DATA_DIR) return "antigravity";
+    if (env.GEMINI_CLI) return "gemini";
+    if (env.OPENCODE === "1" || env.OPENCODE_CLIENT || env.OPENCODE_PID) return "opencode";
+    if (env.HERMES_SESSION_ID || env.HERMES_PROFILE) return "hermes-agent";
+    if (env.GOOSE_SESSION_ID || env.GOOSE_MODE) return "goose";
+    if (env.FACTORY_DROID || env.DROID_SESSION_ID) return "droid";
+    if (env.COPILOT_MODEL || env.COPILOT_ALLOW_ALL || env.COPILOT_GITHUB_TOKEN) return "github-copilot";
+    if (env.GROK_CLI || env.GROK_SESSION_ID) return "grok-build-cli";
+    if (env.KIMI_CODE_SESSION || env.KIMI_SESSION_ID) return "kimi-code-cli";
+
+    if (
+        env.CURSOR_AGENT ||
+        env.CURSOR_TRACE_ID ||
+        env.CURSOR_EXTENSION_HOST_ROLE === "agent-exec" ||
+        env.TERM_PROGRAM === "Cursor" ||
+        env.__CFBundleIdentifier === "com.todesktop.230313mzl4w4u92"
+    ) {
+        return "grok-build-cursor";
+    }
+    if (env.WINDSURF_SESSION || env.TERM_PROGRAM === "Windsurf" || env.__CFBundleIdentifier === "com.exafunction.windsurf") {
+        return "windsurf";
+    }
+    if (env.ZED_TERM === "true" || env.ZED_TERM === "1" || env.TERM_PROGRAM === "zed") return "zed";
+    if (env.TERM_PROGRAM === "WarpTerminal") return "warp";
+    if (env.VSCODE_IPC_HOOK_CLI || env.VSCODE_GIT_IPC_HANDLE || env.TERM_PROGRAM === "vscode") return "vscode";
+    return undefined;
+}
+
+export type SelectAgentsOptions = {
+    activeId?: AgentId;
+};
+
+/**
+ * One-screen raw-mode selector. When `activeId` matches a detected host, it pins that active ADE
+ * at the top in green (pre-selected) with the rest below in grey so Enter blasts the active ADE
+ * immediately, Space toggles extras, and `a` toggles all. Without an active ADE, all detected hosts
+ * start selected in canonical flagship priority order.
  */
 export async function selectAgentsInteractive(
     detected: Host[],
     input: TtyInput = process.stdin,
     output: TtyOutput = process.stderr,
+    options: SelectAgentsOptions = {},
 ): Promise<Host[]> {
-    const visible = [...detected].sort((a, b) => compareAgentPriority(a.id, b.id));
+    const activeId = options.activeId && detected.some((h) => h.id === options.activeId) ? options.activeId : undefined;
+    const visible = [...detected].sort((a, b) => {
+        if (activeId) {
+            if (a.id === activeId) return -1;
+            if (b.id === activeId) return 1;
+        }
+        return compareAgentPriority(a.id, b.id);
+    });
     if (visible.length === 0) throw new SetupCancelledError();
 
     const useColor = !process.env.NO_COLOR && Boolean(output.isTTY || process.env.FORCE_COLOR);
@@ -402,8 +500,9 @@ export async function selectAgentsInteractive(
     const green = (s: string) => (useColor ? `\x1b[32m${s}\x1b[0m` : s);
 
     const home = process.env.HOME || process.env.USERPROFILE || homedir();
-    const nameWidth = Math.min(22, Math.max(12, ...visible.map((h) => h.name.length)) + 2);
-    const selected = new Set(visible.map((host) => host.id));
+    const rowName = (host: Host) => (host.id === activeId ? `${host.name} (active)` : host.name);
+    const nameWidth = Math.min(activeId ? 28 : 22, Math.max(12, ...visible.map((h) => rowName(h).length)) + 2);
+    const selected = activeId ? new Set<AgentId>([activeId]) : new Set(visible.map((host) => host.id));
     let cursor = 0;
     let raw = false;
     let settled = false;
@@ -424,18 +523,27 @@ export async function selectAgentsInteractive(
         return "manual";
     };
     const formatRow = (host: Host, index: number) => {
-        const active = index === cursor;
+        const focused = index === cursor;
         const checked = selected.has(host.id);
-        const ptr = active ? cyan("❯") : " ";
+        const isActive = host.id === activeId;
+        const ptr = focused ? cyan("❯") : " ";
         const mark = checked ? green("●") : dim("○");
-        const paddedName = host.name.padEnd(nameWidth);
-        const label = checked ? paddedName : dim(paddedName);
+        const paddedName = rowName(host).padEnd(nameWidth);
+        const label = checked
+            ? (isActive ? green(bold(paddedName)) : activeId ? green(paddedName) : paddedName)
+            : dim(paddedName);
         return `${ptr} ${mark} ${label}${dim(targetHint(host))}`;
     };
     const render = () => {
+        const header = activeId
+            ? `${bold("Arcmira setup")}  ${green(`Active: ${visible[0].name}`)} ${dim(`· Detected ${visible.length} local agents`)}`
+            : `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} local agents · Global + Canonical Symlink`)}`;
+        const controls = activeId
+            ? dim("Enter installs selected · Space toggles · ↑/↓ move · a selects all · q cancels")
+            : dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels");
         const lines = [
-            `${bold("Arcmira setup")}  ${dim(`Detected ${visible.length} local agents · Global + Canonical Symlink`)}`,
-            dim("Enter installs selected · Space toggles · ↑/↓ move · a toggles all · q cancels"),
+            header,
+            controls,
             "",
             ...visible.map((host, idx) => formatRow(host, idx)),
         ];
@@ -498,6 +606,7 @@ export type Action =
     | { host: AgentId; target: Target; kind: "run"; argv: string[] }
     | { host: AgentId; target: Target; kind: "json"; path: string; field: string; name: string; entry: Record<string, unknown>; merge?: boolean; summary: string }
     | { host: AgentId; target: Target; kind: "yaml"; path: string; section: string; name: string; lines: string[]; summary: string }
+    | { host: AgentId; target: Target; kind: "toml"; path: string; section: string; name: string; lines: string[]; summary: string }
     | { host: AgentId; target: "skill"; kind: "file"; path: string; content: string; replaces: boolean }
     | { host: AgentId; target: Target; kind: "unchanged" | "manual"; detail: string };
 
@@ -520,15 +629,89 @@ function appSupport(home: string, env: NodeJS.ProcessEnv): string | undefined {
     return env.XDG_CONFIG_HOME || join(home, ".config");
 }
 
+function expandHomePath(raw: string, home: string): string {
+    if (raw === "~") return home;
+    if (/^~[\\/]/.test(raw)) return join(home, raw.slice(2));
+    return raw;
+}
+
+const HERMES_PROFILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** Resolve Hermes active profile directory when `<hermesRoot>/active_profile` names a non-default profile. */
+function resolveHermesConfigDir(root: string): string {
+    const activeProfilePath = join(root, "active_profile");
+    if (basename(dirname(root)) === "profiles" || !existsSync(activeProfilePath)) return root;
+    try {
+        const profile = readFileSync(activeProfilePath, "utf8").trim().toLowerCase();
+        if (!profile || profile === "default" || !HERMES_PROFILE_RE.test(profile)) return root;
+        return join(root, "profiles", profile);
+    } catch {
+        return root;
+    }
+}
+
+function isOpenCodeServerLike(value: unknown): boolean {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const obj = value as Record<string, unknown>;
+    return (
+        obj.type === "local" ||
+        obj.type === "remote" ||
+        typeof obj.url === "string" ||
+        typeof obj.command === "string" ||
+        Array.isArray(obj.command)
+    );
+}
+
+/** Detect whether an existing OpenCode config uses the native `mcp.servers` map or legacy top-level `mcp`. */
+function resolveOpenCodeMcpLayout(configPath: string): { field: "mcp" | "mcp.servers"; native: boolean } {
+    const doc = readJson(configPath);
+    if (doc === "absent" || doc === "unreadable") return { field: "mcp", native: false };
+    const mcp = objectAt(doc, "mcp");
+    if (!mcp) return { field: "mcp", native: false };
+    const servers = objectAt(mcp, "servers");
+    if (!servers || isOpenCodeServerLike(servers)) return { field: "mcp", native: false };
+    if (SERVER in servers) return { field: "mcp.servers", native: true };
+    const hasLegacy = Object.entries(mcp).some(([k, v]) => k !== "servers" && k !== "timeout" && isOpenCodeServerLike(v));
+    return hasLegacy ? { field: "mcp", native: false } : { field: "mcp.servers", native: true };
+}
+
 export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
     const home = env.HOME || env.USERPROFILE || homedir();
+    const xdgConfig = env.XDG_CONFIG_HOME || join(home, ".config");
     const support = appSupport(home, env);
     const vscodeUser = support ? join(support, "Code", "User") : join(home, ".vscode");
     const desktop = support && platform() !== "linux" ? join(support, "Claude") : undefined;
     const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
-    const codexHome = env.CODEX_HOME || join(home, ".codex");
     const grokHome = env.GROK_HOME || join(home, ".grok");
-    const hermesHome = env.HERMES_HOME || join(home, ".hermes");
+    const copilotHome = env.COPILOT_HOME || join(home, ".copilot");
+    const kimiHome = env.KIMI_CODE_HOME || join(home, ".kimi-code");
+    const hermesRoot = env.HERMES_HOME?.trim()
+        ? expandHomePath(env.HERMES_HOME.trim(), home)
+        : platform() === "win32"
+            ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "hermes")
+            : join(home, ".hermes");
+    const hermesConfigDir = resolveHermesConfigDir(hermesRoot);
+    const gooseConfigPath = platform() === "win32"
+        ? join(env.APPDATA || join(home, "AppData", "Roaming"), "Block", "goose", "config", "config.yaml")
+        : platform() === "darwin"
+            ? join(home, ".config", "goose", "config.yaml")
+            : join(xdgConfig, "goose", "config.yaml");
+    const zedConfigDir = platform() === "darwin" || platform() === "win32"
+        ? join(support ?? xdgConfig, "Zed")
+        : join(xdgConfig, "zed");
+    const windsurfDir = join(home, ".codeium", "windsurf");
+    const clineExtDir = join(vscodeUser, "globalStorage", "saoudrizwan.claude-dev", "settings");
+    const clineCliRoot = env.CLINE_DIR || join(home, ".cline");
+    const clineCliDir = join(clineCliRoot, "data", "settings");
+    const kiloConfigDir = join(xdgConfig, "kilo");
+    const kiloVscodeStorage = join(vscodeUser, "globalStorage", "kilocode.kilo-code");
+    const opencodeDir = join(xdgConfig, "opencode");
+    const opencodeConfigPath = existsSync(join(opencodeDir, "opencode.json"))
+        ? join(opencodeDir, "opencode.json")
+        : existsSync(join(opencodeDir, "opencode.jsonc"))
+            ? join(opencodeDir, "opencode.jsonc")
+            : join(opencodeDir, "opencode.json");
+    const opencodeLayout = resolveOpenCodeMcpLayout(opencodeConfigPath);
     const rawGeminiHome = env.GEMINI_HOME;
     const antigravityProviderHome = Boolean(
         rawGeminiHome && (
@@ -541,10 +724,20 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
     const claude = findBin("claude", env, [join(claudeDir, "local", "claude")]);
     const codex = findBin("codex", env);
     const canonical = join(env.AGENTS_HOME || join(home, ".agents"), "skills");
-    const root = (p: string) => p;
     const binPresent = (name: string, dirs: string[] = []) => Boolean(findBin(name, env, dirs));
     const pathPresent = (p: string) => existsSync(p);
     const appPresent = (name: string) => platform() === "darwin" && !home.startsWith(tmpdir()) && !home.startsWith("/var/folders/") && existsSync(join("/Applications", `${name}.app`));
+    const clineConfigPath = pathPresent(clineExtDir)
+        ? join(clineExtDir, "cline_mcp_settings.json")
+        : pathPresent(clineCliRoot)
+            ? join(clineCliDir, "cline_mcp_settings.json")
+            : pathPresent(vscodeUser)
+                ? join(clineExtDir, "cline_mcp_settings.json")
+                : join(clineCliDir, "cline_mcp_settings.json");
+    const kiloConfigPath = existsSync(join(kiloConfigDir, "kilo.jsonc"))
+        ? join(kiloConfigDir, "kilo.jsonc")
+        : join(kiloConfigDir, "kilo.json");
+
     const known: Host[] = [
         {
             id: "claude-code",
@@ -589,12 +782,45 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
             signIn: "In Grok Build (Cursor), open Settings, then MCP, and choose Connect beside arcmira.",
         },
         {
+            id: "grok-build-cli",
+            name: "Grok Build CLI",
+            present: binPresent("grok") || pathPresent(grokHome),
+            mcp: {
+                kind: "toml",
+                path: join(grokHome, "config.toml"),
+                section: "mcp_servers",
+                lines: (auth) =>
+                    auth.kind === "key"
+                        ? [`url = ${JSON.stringify(MCP_URL)}`, "", `[mcp_servers.${SERVER}.headers]`, `Authorization = ${JSON.stringify(`Bearer ${auth.key}`)}`]
+                        : [`url = ${JSON.stringify(MCP_URL)}`],
+            },
+            skills: join(grokHome, "skills"),
+            signIn: "Open Grok Build CLI and authenticate arcmira when prompted.",
+        },
+        {
             id: "vscode",
             name: "VS Code",
             present: existsSync(vscodeUser),
             mcp: { kind: "json", path: join(vscodeUser, "mcp.json"), field: "servers", entry: (auth) => ({ type: "http", url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
             skills: join(home, ".copilot", "skills"),
             signIn: "In VS Code, run MCP: List Servers, pick arcmira, and choose Start; approve the sign in.",
+        },
+        {
+            id: "github-copilot",
+            name: "GitHub Copilot",
+            present:
+                binPresent("copilot") ||
+                pathPresent(join(copilotHome, "mcp-config.json")) ||
+                pathPresent(join(copilotHome, "config.json")) ||
+                (pathPresent(copilotHome) && !pathPresent(vscodeUser)),
+            mcp: {
+                kind: "json",
+                path: join(copilotHome, "mcp-config.json"),
+                field: "mcpServers",
+                entry: (auth) => ({ type: "http", url: MCP_URL, tools: ["*"], ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+            },
+            skills: join(copilotHome, "skills"),
+            signIn: "Open GitHub Copilot CLI and authenticate arcmira.",
         },
         {
             id: "gemini",
@@ -626,7 +852,12 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
                 pathPresent(join(antigravityHome, "config")) ||
                 pathPresent(join(antigravityHome, "config", "mcp_config.json")) ||
                 appPresent("Antigravity"),
-            mcp: { kind: "json", path: join(antigravityHome, "config", "mcp_config.json"), field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
+            mcp: {
+                kind: "json",
+                path: join(antigravityHome, "config", "mcp_config.json"),
+                field: "mcpServers",
+                entry: (auth) => ({ serverUrl: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+            },
             skills: join(antigravityHome, "config", "skills"),
             signIn: "In Antigravity, open MCP Servers and authenticate arcmira.",
         },
@@ -654,59 +885,192 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
         {
             id: "opencode",
             name: "OpenCode",
-            present: binPresent("opencode") || pathPresent(join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode")) || appPresent("OpenCode"),
+            present: binPresent("opencode") || pathPresent(opencodeDir) || appPresent("OpenCode"),
             mcp: {
                 kind: "json",
-                path: join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode", "opencode.json"),
-                field: "mcp",
-                entry: (auth) => ({ type: "remote", url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+                path: opencodeConfigPath,
+                field: opencodeLayout.field,
+                entry: (auth) => ({
+                    type: "remote",
+                    url: MCP_URL,
+                    ...(opencodeLayout.native ? {} : { enabled: true }),
+                    ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}),
+                }),
             },
-            skills: join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode", "skills"),
+            skills: join(opencodeDir, "skills"),
             signIn: "run opencode mcp auth arcmira.",
         },
         {
             id: "hermes-agent",
             name: "Hermes Agent",
-            present: binPresent("hermes") || pathPresent(hermesHome),
+            present: binPresent("hermes") || pathPresent(hermesRoot),
             mcp: {
                 kind: "yaml",
-                path: join(hermesHome, "config.yaml"),
+                path: join(hermesConfigDir, "config.yaml"),
                 section: "mcp_servers",
                 lines: (auth) =>
                     auth.kind === "key"
                         ? [`url: ${MCP_URL}`, "headers:", `  Authorization: ${JSON.stringify(`Bearer ${auth.key}`)}`]
-                        : [`url: ${MCP_URL}`, "auth: oauth"],
+                        : [`url: ${MCP_URL}`],
             },
-            skills: join(hermesHome, "skills"),
+            skills: join(hermesRoot, "skills"),
             signIn: "run hermes mcp login arcmira.",
         },
         {
             id: "goose",
             name: "Goose",
-            present: binPresent("goose") || pathPresent(join(home, ".config", "goose")),
+            present: binPresent("goose") || pathPresent(dirname(gooseConfigPath)) || pathPresent(gooseConfigPath),
             mcp: {
-                kind: "manual",
-                steps: [`Run: goose configure (add streamable_http extension "${SERVER}" at ${MCP_URL}).`],
+                kind: "yaml",
+                path: gooseConfigPath,
+                section: "extensions",
+                lines: (auth) =>
+                    auth.kind === "key"
+                        ? [
+                              `name: ${SERVER}`,
+                              'description: ""',
+                              "type: streamable_http",
+                              `uri: ${MCP_URL}`,
+                              "headers:",
+                              `  Authorization: ${JSON.stringify(`Bearer ${auth.key}`)}`,
+                              "enabled: true",
+                              "timeout: 300",
+                          ]
+                        : [
+                              `name: ${SERVER}`,
+                              'description: ""',
+                              "type: streamable_http",
+                              `uri: ${MCP_URL}`,
+                              "headers: {}",
+                              "enabled: true",
+                              "timeout: 300",
+                          ],
             },
             skills: canonical,
             universal: true,
             signIn: "In Goose, authorize arcmira when prompted on first use.",
         },
+        {
+            id: "windsurf",
+            name: "Windsurf",
+            present: pathPresent(windsurfDir) || pathPresent(join(home, ".windsurf")) || appPresent("Windsurf"),
+            mcp: {
+                kind: "json",
+                path: join(windsurfDir, "mcp_config.json"),
+                field: "mcpServers",
+                entry: (auth) => ({ serverUrl: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+            },
+            skills: join(windsurfDir, "skills"),
+            signIn: "Open Windsurf MCP settings and connect arcmira.",
+        },
+        {
+            id: "cline",
+            name: "Cline",
+            present: pathPresent(clineExtDir) || pathPresent(clineCliDir) || pathPresent(clineCliRoot),
+            mcp: {
+                kind: "json",
+                path: clineConfigPath,
+                field: "mcpServers",
+                entry: (auth) => ({
+                    url: MCP_URL,
+                    type: "streamableHttp",
+                    disabled: false,
+                    ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}),
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Cline MCP Servers settings and connect arcmira.",
+        },
+        {
+            id: "zed",
+            name: "Zed",
+            present: pathPresent(zedConfigDir) || pathPresent(join(home, ".config", "zed")) || pathPresent(join(home, ".zed")) || appPresent("Zed"),
+            mcp: {
+                kind: "json",
+                path: join(zedConfigDir, "settings.json"),
+                field: "context_servers",
+                entry: (auth) => ({
+                    source: "custom",
+                    type: "http",
+                    url: MCP_URL,
+                    headers: auth.kind === "key" ? bearer(auth.key) : {},
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Zed Agent Panel settings and connect arcmira.",
+        },
+        {
+            id: "kilo-code",
+            name: "Kilo Code",
+            present: pathPresent(kiloConfigDir) || pathPresent(kiloVscodeStorage) || pathPresent(join(home, ".kilocode")),
+            mcp: {
+                kind: "json",
+                path: kiloConfigPath,
+                field: "mcp",
+                entry: (auth) => ({
+                    type: "remote",
+                    url: MCP_URL,
+                    enabled: true,
+                    ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}),
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Kilo Code MCP settings and connect arcmira.",
+        },
+        {
+            id: "droid",
+            name: "Droid",
+            present: binPresent("droid") || pathPresent(join(home, ".factory")) || pathPresent(join(home, ".droid")),
+            mcp: {
+                kind: "json",
+                path: join(home, ".factory", "mcp.json"),
+                field: "mcpServers",
+                entry: (auth) => ({
+                    type: "http",
+                    url: MCP_URL,
+                    ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}),
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Factory Droid settings and connect arcmira.",
+        },
+        {
+            id: "warp",
+            name: "Warp",
+            present: pathPresent(join(home, ".warp")),
+            mcp: {
+                kind: "json",
+                path: join(home, ".warp", "mcp.json"),
+                field: "mcpServers",
+                entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Warp MCP settings and connect arcmira.",
+        },
+        {
+            id: "kimi-code-cli",
+            name: "Kimi Code CLI",
+            present: binPresent("kimi") || pathPresent(kimiHome) || pathPresent(join(home, ".kimi")),
+            mcp: {
+                kind: "json",
+                path: join(kimiHome, "mcp.json"),
+                field: "mcpServers",
+                entry: (auth) => ({
+                    transport: "http",
+                    url: MCP_URL,
+                    ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}),
+                }),
+            },
+            skills: canonical,
+            universal: true,
+            signIn: "Open Kimi Code CLI and authenticate arcmira.",
+        },
     ];
-    const specs: Array<[AgentId, string, boolean, string, string, boolean?]> = [
-        ["grok-build-cli", "Grok Build CLI", binPresent("grok") || pathPresent(grokHome), join(grokHome, "skills"), join(grokHome, "mcp.json")],
-        ["github-copilot", "GitHub Copilot", pathPresent(join(home, ".copilot")) && !pathPresent(vscodeUser), join(home, ".copilot", "skills"), join(vscodeUser, "mcp.json")],
-        ["windsurf", "Windsurf", pathPresent(join(home, ".windsurf")), join(home, ".windsurf", "skills"), join(home, ".windsurf", "mcp.json")],
-        ["cline", "Cline", pathPresent(join(home, ".cline")), canonical, join(home, ".cline", "mcp.json"), true],
-        ["zed", "Zed", pathPresent(join(home, ".config", "zed")) || pathPresent(join(home, ".zed")), canonical, join(home, ".config", "zed", "settings.json"), true],
-        ["kilo-code", "Kilo Code", pathPresent(join(home, ".kilocode")), canonical, join(home, ".kilocode", "mcp.json"), true],
-        ["droid", "Droid", binPresent("droid") || pathPresent(join(home, ".droid")), canonical, join(home, ".droid", "mcp.json"), true],
-        ["warp", "Warp", pathPresent(join(home, ".warp")), canonical, join(home, ".warp", "mcp.json"), true],
-        ["kimi-code-cli", "Kimi Code CLI", binPresent("kimi") || pathPresent(join(home, ".kimi")), canonical, join(home, ".kimi", "mcp.json"), true],
-    ];
-    for (const [id, name, present, skills, mcpPath, universal] of specs) {
-        known.push({ id, name, present, universal, skills, mcp: { kind: "json", path: mcpPath, field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) }, signIn: `Open ${name} settings and connect arcmira.` });
-    }
     // Keep the full registry visible to callers while only present hosts are selected by setup.
     const genericNames: Record<string, string> = { "roo-cline": "Roo Code", "amazon-q": "Amazon Q", aider: "Aider", continue: "Continue", augment: "Augment", kiro: "Kiro", trae: "Trae", junie: "Junie", codeium: "Codeium", "sourcegraph-cody": "Sourcegraph Cody", tabnine: "Tabnine", replit: "Replit", "firebase-studio": "Firebase Studio", bolt: "Bolt", v0: "v0", lovable: "Lovable", qodo: "Qodo", devin: "Devin", openhands: "OpenHands", plandex: "Plandex", mentat: "Mentat", "gpt-pilot": "GPT Pilot", sweep: "Sweep", supermaven: "Supermaven", void: "Void", lapce: "Lapce", neovim: "Neovim", emacs: "Emacs", jetbrains: "JetBrains", "visual-studio": "Visual Studio", xcode: "Xcode", "android-studio": "Android Studio", unity: "Unity", "unreal-engine": "Unreal Engine", "roblox-studio": "Roblox Studio", raycast: "Raycast", notion: "Notion", slack: "Slack", discord: "Discord", linear: "Linear", asana: "Asana", "chatgpt-desktop": "ChatGPT Desktop", manus: "Manus", pi: "Pi", custom: "Custom agent" };
     for (const id of AGENTS) if (!known.some((h) => h.id === id) && genericNames[id]) known.push({ id, name: genericNames[id], present: false, skills: canonical, universal: true, mcp: { kind: "manual", steps: [`Add ${MCP_URL} in ${genericNames[id]}.`] }, signIn: `Open ${genericNames[id]} and authenticate arcmira.` });
@@ -735,7 +1099,7 @@ function inspectYamlServer(
 ): { kind: "missing-section" } | { kind: "inline-empty"; lineIndex: number } | { kind: "unreadable" } | { kind: "section"; sectionLine: number; sectionEnd: number; indent: string; entryStart?: number; entryEnd?: number; entryLines?: string[] } {
     const rawLines = text.replace(/\r\n/g, "\n").split("\n");
     const sectionRe = new RegExp(`^${section}:(?:\\s*(?:#.*)?)?$`);
-    const inlineEmptyRe = new RegExp(`^${section}:\\s*\\{\\s*\\}(?:\\s*#.*)?$`);
+    const inlineEmptyRe = new RegExp(`^${section}:\\s*(?:\\{\\s*\\}|~|null|Null|NULL)(?:\\s*#.*)?$`);
     const inlineOtherRe = new RegExp(`^${section}:\\s*\\S`);
     let sectionLine = -1;
     for (let i = 0; i < rawLines.length; i++) {
@@ -807,6 +1171,137 @@ function mergeYamlServer(existing: string | undefined, section: string, name: st
     return rawLines.join("\n") + "\n";
 }
 
+function parseTomlHeader(line: string): string[] | undefined {
+    const m = line.match(/^\s*\[([^\[\]]+)\]\s*(?:#.*)?$/);
+    if (!m) return undefined;
+    const raw = m[1].trim();
+    const parts: string[] = [];
+    let cur = "";
+    let quote: '"' | "'" | null = null;
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (quote) {
+            if (ch === "\\" && quote === '"' && i + 1 < raw.length) { cur += raw[++i]; continue; }
+            if (ch === quote) { quote = null; continue; }
+            cur += ch;
+        } else if (ch === '"' || ch === "'") {
+            quote = ch;
+        } else if (ch === ".") {
+            parts.push(cur.trim());
+            cur = "";
+        } else {
+            cur += ch;
+        }
+    }
+    if (quote) return undefined;
+    parts.push(cur.trim());
+    return parts.every((p) => p.length > 0) ? parts : undefined;
+}
+
+/** Locate `[section.name]` and any `[section.name.*]` sub-table spans in a TOML file without external parsers. */
+function inspectTomlServer(
+    text: string,
+    section: string,
+    name: string,
+): { kind: "unreadable" } | { kind: "missing" } | { kind: "present"; spans: Array<[number, number]>; normalizedLines: string[] } {
+    const rawLines = text.replace(/\r\n/g, "\n").split("\n");
+    if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
+    const inlineKeyRe = new RegExp(`^\\s*(?:["']?)${name}(?:["']?)\\s*=`);
+    const spans: Array<[number, number]> = [];
+    let currentHeader: string[] | undefined;
+    let openStart: number | undefined;
+    for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        if (/^\s*\[\[/.test(line)) {
+            if (openStart !== undefined) { spans.push([openStart, i]); openStart = undefined; }
+            currentHeader = undefined;
+            continue;
+        }
+        const header = parseTomlHeader(line);
+        if (header) {
+            if (openStart !== undefined) { spans.push([openStart, i]); openStart = undefined; }
+            currentHeader = header;
+            if (header.length >= 2 && header[0] === section && header[1] === name) {
+                openStart = i;
+            }
+            continue;
+        }
+        if (currentHeader && currentHeader.length === 1 && currentHeader[0] === section && inlineKeyRe.test(line)) {
+            return { kind: "unreadable" };
+        }
+    }
+    if (openStart !== undefined) spans.push([openStart, rawLines.length]);
+    if (spans.length === 0) return { kind: "missing" };
+    const normalizedLines: string[] = [];
+    for (const [start, end] of spans) {
+        let trimEnd = end;
+        while (trimEnd > start + 1 && rawLines[trimEnd - 1].trim() === "") trimEnd--;
+        for (let i = start; i < trimEnd; i++) {
+            const trimmed = rawLines[i].trim();
+            if (trimmed === "" || trimmed.startsWith("#")) continue;
+            normalizedLines.push(trimmed);
+        }
+    }
+    return { kind: "present", spans, normalizedLines };
+}
+
+function mergeTomlServer(existing: string | undefined, section: string, name: string, lines: string[]): string {
+    const block = [`[${section}.${name}]`, ...lines];
+    if (!existing || existing.trim() === "") {
+        return block.join("\n") + "\n";
+    }
+    const info = inspectTomlServer(existing, section, name);
+    if (info.kind === "unreadable") throw new Error(`cannot safely merge "${name}" under "[${section}]" in TOML`);
+    const rawLines = existing.replace(/\r\n/g, "\n").split("\n");
+    if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
+    if (info.kind === "missing") {
+        if (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() !== "") rawLines.push("");
+        rawLines.push(...block);
+        return rawLines.join("\n") + "\n";
+    }
+    // Replace the first span with the updated block and remove any secondary sub-table spans cleanly.
+    for (let i = info.spans.length - 1; i >= 1; i--) {
+        const [start, end] = info.spans[i];
+        rawLines.splice(start, end - start);
+    }
+    const [firstStart, firstEnd] = info.spans[0];
+    let trimEnd = firstEnd;
+    while (trimEnd > firstStart + 1 && rawLines[trimEnd - 1].trim() === "") trimEnd--;
+    rawLines.splice(firstStart, trimEnd - firstStart, ...block);
+    return rawLines.join("\n") + "\n";
+}
+
+function getJsonMapAtField(root: JsonObject, field: string): JsonObject | undefined | "unreadable" {
+    const parts = field.split(".");
+    let cur: unknown = root;
+    for (const part of parts) {
+        if (cur === undefined) return undefined;
+        if (!cur || typeof cur !== "object" || Array.isArray(cur)) return "unreadable";
+        cur = (cur as JsonObject)[part];
+    }
+    if (cur === undefined) return undefined;
+    if (!cur || typeof cur !== "object" || Array.isArray(cur)) return "unreadable";
+    return cur as JsonObject;
+}
+
+function setJsonEntryAtField(root: JsonObject, field: string, name: string, entry: Record<string, unknown>, merge?: boolean): JsonObject {
+    const parts = field.split(".");
+    const update = (node: JsonObject, idx: number): JsonObject => {
+        const key = parts[idx];
+        const existingChild = objectAt(node, key);
+        if (node[key] !== undefined && !existingChild) {
+            throw new Error(`field "${parts.slice(0, idx + 1).join(".")}" is not a JSON object`);
+        }
+        if (idx === parts.length - 1) {
+            const map = existingChild ?? {};
+            const nextEntry = merge ? { ...(objectAt(map, name) ?? {}), ...entry } : entry;
+            return { ...node, [key]: { ...map, [name]: nextEntry } };
+        }
+        return { ...node, [key]: update(existingChild ?? {}, idx + 1) };
+    };
+    return update(root, 0);
+}
+
 function planMcp(host: Host, auth: Auth, env: NodeJS.ProcessEnv): Action {
     const store = host.mcp;
     if (store.kind === "manual") return { host: host.id, target: "mcp", kind: "manual", detail: store.steps.join(" ") };
@@ -832,11 +1327,30 @@ function planMcp(host: Host, auth: Auth, env: NodeJS.ProcessEnv): Action {
         }
         return { host: host.id, target: "mcp", kind: "yaml", path: store.path, section: store.section, name: SERVER, lines, summary: `"${SERVER}" to ${store.path}` };
     }
+    if (store.kind === "toml") {
+        const lines = store.lines(auth);
+        const expectedNorm = [`[${store.section}.${SERVER}]`, ...lines].map((l) => l.trim()).filter(Boolean);
+        if (existsSync(store.path)) {
+            let text: string;
+            try { text = readFileSync(store.path, "utf8"); } catch { return { host: host.id, target: "mcp", kind: "manual", detail: `cannot read ${store.path}; add [${store.section}.${SERVER}] manually` }; }
+            const info = inspectTomlServer(text, store.section, SERVER);
+            if (info.kind === "unreadable") {
+                return { host: host.id, target: "mcp", kind: "manual", detail: `${store.path} uses an inline "${SERVER}" entry under [${store.section}]; update manually` };
+            }
+            if (info.kind === "present") {
+                const same = info.normalizedLines.length === expectedNorm.length && info.normalizedLines.every((l, i) => l === expectedNorm[i]);
+                if (auth.kind === "oauth" || same) return { host: host.id, target: "mcp", kind: "unchanged", detail: `already in ${store.path}` };
+            }
+        }
+        return { host: host.id, target: "mcp", kind: "toml", path: store.path, section: store.section, name: SERVER, lines, summary: `"${SERVER}" to ${store.path}` };
+    }
     const entry = store.entry(auth);
     const current = readJson(store.path);
     const manual = `add "${SERVER}": ${JSON.stringify(entry)} under "${store.field}" in ${store.path}`;
     if (current === "unreadable") return { host: host.id, target: "mcp", kind: "manual", detail: `${store.path} is not plain JSON; ${manual}` };
-    const existing = current === "absent" ? undefined : (current[store.field] as Record<string, unknown> | undefined)?.[SERVER];
+    const map = current === "absent" ? undefined : getJsonMapAtField(current, store.field);
+    if (map === "unreadable") return { host: host.id, target: "mcp", kind: "manual", detail: `${store.path} has a non-object "${store.field}" field; ${manual}` };
+    const existing = map?.[SERVER];
     if (existing !== undefined && (auth.kind === "oauth" || sameJson(existing, entry))) return { host: host.id, target: "mcp", kind: "unchanged", detail: `already in ${store.path}` };
     return { host: host.id, target: "mcp", kind: "json", path: store.path, field: store.field, name: SERVER, entry, summary: `"${SERVER}" to ${store.path}` };
 }
@@ -897,12 +1411,14 @@ export function apply(action: Action, env: NodeJS.ProcessEnv = process.env): voi
         const current = readJson(action.path);
         if (current === "unreadable") throw new Error(`${action.path} is not plain JSON; left as it is`);
         const root = current === "absent" ? {} : current;
-        const field = objectAt(root, action.field) ?? {};
-        const entry = action.merge ? { ...(objectAt(field, action.name) ?? {}), ...action.entry } : action.entry;
-        writeAtomic(action.path, JSON.stringify({ ...root, [action.field]: { ...field, [action.name]: entry } }, null, 2) + "\n");
+        const updated = setJsonEntryAtField(root, action.field, action.name, action.entry, action.merge);
+        writeAtomic(action.path, JSON.stringify(updated, null, 2) + "\n");
     } else if (action.kind === "yaml") {
         const existing = existsSync(action.path) ? readFileSync(action.path, "utf8") : undefined;
         writeAtomic(action.path, mergeYamlServer(existing, action.section, action.name, action.lines));
+    } else if (action.kind === "toml") {
+        const existing = existsSync(action.path) ? readFileSync(action.path, "utf8") : undefined;
+        writeAtomic(action.path, mergeTomlServer(existing, action.section, action.name, action.lines));
     } else if (action.kind === "file") {
         writeAtomic(action.path, action.content);
     }
@@ -922,6 +1438,7 @@ export function describe(action: Action, auth: Auth, dryRun: boolean): string {
             case "json":
                 return [action.target === "update" ? verb("set") : verb("added"), action.summary];
             case "yaml":
+            case "toml":
                 return [verb("added"), action.summary];
             case "file":
                 return [action.replaces ? verb("updated") : verb("installed"), action.path];

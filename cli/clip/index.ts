@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import { rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { createClipServer } from "./server";
 import { hasFfmpeg, makeClip, shutdownClipEngine } from "./engine";
 import { closeHttpPools, httpRequest } from "./http";
@@ -125,28 +124,41 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         return result;
     }
 
+    if (positionals[0] === "open") {
+        const openInput = positionals[1];
+        if (!openInput) throw new Error("clip open needs a video id or URL");
+        const id = parseVideoId(openInput);
+        const origin = (process.env.ARCMIRA_STUDIO_ORIGIN ?? "https://arcmira.com").replace(/\/+$/, "");
+        const params = new URLSearchParams({ v: id, clip: "1" });
+        let startOut: number | undefined;
+        let endOut: number | undefined;
+        if (values.start !== undefined && values.end !== undefined) {
+            const win = validateWindow(parseTimestamp(String(values.start)), parseTimestamp(String(values.end)));
+            startOut = win.start;
+            endOut = win.end;
+            params.set("start", String(win.start));
+            params.set("end", String(win.end));
+        } else if (values.start !== undefined) {
+            startOut = parseTimestamp(String(values.start));
+            params.set("start", String(startOut));
+        } else if (values.end !== undefined) {
+            throw new Error("clip open --end requires --start");
+        }
+        params.set("src", "cli");
+        const target = `${origin}/watch?${params.toString()}`;
+        if (!values["no-open"]) openBrowser(target);
+        return {
+            ok: true,
+            open: true,
+            videoId: id,
+            ...(startOut !== undefined ? { start: startOut } : {}),
+            ...(endOut !== undefined ? { end: endOut } : {}),
+            url: target,
+        };
+    }
+
     const input = positionals[0];
     if (!input) throw new Error("clip needs a video id or URL");
-
-    if (!values["no-skills"] && !values.json && process.stdin.isTTY && process.stderr.isTTY) {
-        const { readSkillLock, hosts, installCanonicalSkills } = await import("../setup.js");
-        const home = process.env.HOME || process.env.USERPROFILE || homedir();
-        if (!readSkillLock(home)) {
-            const { createInterface } = await import("node:readline/promises");
-            const rl = createInterface({ input: process.stdin, output: process.stderr });
-            const answer = (await rl.question("Install Arcmira skills for detected agents? [Y/n] ")).trim();
-            rl.close();
-            if (!/^n/i.test(answer)) {
-                const skillsDir = join(__dirname, "..", "..", "..", "skills");
-                const skills = readdirSync(skillsDir)
-                    .filter((name) => {
-                        try { return Boolean(readFileSync(join(skillsDir, name, "SKILL.md"))); } catch { return false; }
-                    })
-                    .map((name) => ({ name, content: readFileSync(join(skillsDir, name, "SKILL.md"), "utf8") }));
-                installCanonicalSkills(hosts().filter((h) => h.present), skills);
-            }
-        }
-    }
 
     const id = parseVideoId(input);
     const start = parseTimestamp(String(values.start ?? "0"));
@@ -159,7 +171,7 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         if (!Number.isInteger(requestedPort) || requestedPort < 0 || requestedPort > 65535) {
             throw new Error(`invalid port: ${values.port}`);
         }
-        const origin = String(values["studio-origin"] ?? process.env.ARCMIRA_STUDIO_ORIGIN ?? "https://arcmira.com").replace(/\/+$/, "");
+        const origin = (process.env.ARCMIRA_STUDIO_ORIGIN ?? "https://arcmira.com").replace(/\/+$/, "");
 
         const existing = requestedPort !== 0 ? await probeRunningDaemon(requestedPort) : { running: false, port: requestedPort };
         if (existing.running) {
@@ -214,6 +226,14 @@ export async function runClip(positionals: string[], values: Record<string, unkn
         }
         if (showedPhase) process.stderr.write("\r\x1b[2K");
         const elapsedMs = Math.round(performance.now() - started);
+        let setupTip = false;
+        if (!values["no-skills"] && !values.json && process.stdout.isTTY) {
+            try {
+                const { readSkillLock } = await import("../setup.js");
+                const home = process.env.HOME || process.env.USERPROFILE || homedir();
+                setupTip = !readSkillLock(home);
+            } catch {}
+        }
         return {
             ok: true,
             videoId: id,
@@ -234,6 +254,7 @@ export async function runClip(positionals: string[], values: Record<string, unkn
             resolver: clip.resolver,
             cache: clip.cache,
             output: values.output ?? null,
+            ...(setupTip ? { setupTip: true } : {}),
         };
     } catch (err) {
         if (showedPhase) process.stderr.write("\r\x1b[2K");

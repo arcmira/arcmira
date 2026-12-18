@@ -258,44 +258,48 @@ test("setup configures OpenCode (mcp.remote), Hermes Agent (config.yaml), and An
     const first = await arcmira(["setup", "--yes", "--only", "opencode", "--only", "hermes-agent", "--only", "antigravity", "--only", "gemini", "--only", "goose"], m.env);
     assert.equal(first.code, 0, first.stderr);
 
-    // OpenCode uses `mcp.<name>` with `{ type: "remote", url }`
+    // OpenCode uses `mcp.<name>` with `{ type: "remote", url, enabled: true }`
     const oc = readJson(join(m.home, ".config", "opencode", "opencode.json"));
     assert.equal(oc.theme, "tokyonight");
     assert.equal(oc.mcpServers, undefined, "OpenCode must write under `mcp`, not `mcpServers`");
-    assert.deepEqual(oc.mcp, { arcmira: { type: "remote", url: MCP_URL } });
+    assert.deepEqual(oc.mcp, { arcmira: { type: "remote", url: MCP_URL, enabled: true } });
 
-    // Hermes Agent merges cleanly into `~/.hermes/config.yaml` under `mcp_servers:`
+    // Hermes Agent merges cleanly into `~/.hermes/config.yaml` under `mcp_servers:` without bogus `auth: oauth`
     const hermesYaml = readFileSync(join(m.home, ".hermes", "config.yaml"), "utf8");
     assert.match(hermesYaml, /^model: claude-sonnet-4$/m);
     assert.match(hermesYaml, /^  other:\n    url: https:\/\/example\.com\/mcp$/m);
-    assert.match(hermesYaml, /^  arcmira:\n    url: https:\/\/mcp\.arcmira\.com\/mcp\n    auth: oauth$/m);
+    assert.match(hermesYaml, /^  arcmira:\n    url: https:\/\/mcp\.arcmira\.com\/mcp$/m);
+    assert.doesNotMatch(hermesYaml, /auth:\s*oauth/, "Hermes must not write unsupported auth: oauth");
     assert.equal(existsSync(join(m.home, ".hermes", "config.json")), false, "Hermes should not write unused config.json");
 
-    // Antigravity writes ~/.gemini/config/mcp_config.json without clobbering Gemini CLI's ~/.gemini/settings.json (`httpUrl`)
+    // Antigravity writes `{ serverUrl }` to ~/.gemini/config/mcp_config.json without clobbering Gemini CLI's `~/.gemini/settings.json` (`httpUrl`)
     const agy = readJson(join(m.home, ".gemini", "config", "mcp_config.json"));
-    assert.deepEqual(agy.mcpServers.arcmira, { url: MCP_URL });
+    assert.deepEqual(agy.mcpServers.arcmira, { serverUrl: MCP_URL });
     const gemini = readJson(join(m.home, ".gemini", "settings.json"));
     assert.deepEqual(gemini.mcpServers.arcmira, { httpUrl: MCP_URL }, "Gemini CLI httpUrl must stay intact alongside Antigravity");
 
-    // Goose never writes JSON into config.yaml
-    assert.equal(existsSync(join(m.home, ".config", "goose", "config.yaml")), false);
+    // Goose writes valid YAML under `extensions:` into ~/.config/goose/config.yaml
+    const gooseYaml = readFileSync(join(m.home, ".config", "goose", "config.yaml"), "utf8");
+    assert.match(gooseYaml, /^extensions:\n  arcmira:\n    name: arcmira\n    description: ""\n    type: streamable_http\n    uri: https:\/\/mcp\.arcmira\.com\/mcp\n    headers: \{\}\n    enabled: true\n    timeout: 300$/m);
     assert.match(first.stdout, /OpenCode: run opencode mcp auth arcmira\./);
     assert.match(first.stdout, /Hermes Agent: run hermes mcp login arcmira\./);
     assert.doesNotMatch(first.stdout, /Run: (?:opencode|hermes)/);
 
-    // Second run is idempotent (unchanged for all configured hosts)
-    const second = await arcmira(["setup", "--yes", "--json", "--only", "opencode", "--only", "hermes-agent", "--only", "antigravity", "--only", "gemini"], m.env);
+    // Second run is idempotent (unchanged for all configured hosts including Goose)
+    const second = await arcmira(["setup", "--yes", "--json", "--only", "opencode", "--only", "hermes-agent", "--only", "antigravity", "--only", "gemini", "--only", "goose"], m.env);
     assert.equal(second.code, 0, second.stderr);
     const lines = JSON.parse(second.stdout).lines;
     assert.ok(lines.every((line) => /unchanged/.test(line)), lines.join("\n"));
 
-    // API key mode updates Hermes YAML safely without leaking the key
+    // API key mode updates Hermes & Goose YAML safely without leaking the key
     const key = "arc_sk_live_0123456789abcdefWXYZ";
-    const keyRun = await arcmira(["setup", "--yes", "--auth", "key", "--only", "hermes-agent", "--only", "opencode"], { ...m.env, ARCMIRA_API_KEY: key });
+    const keyRun = await arcmira(["setup", "--yes", "--auth", "key", "--only", "hermes-agent", "--only", "opencode", "--only", "goose"], { ...m.env, ARCMIRA_API_KEY: key });
     assert.equal(keyRun.code, 0, keyRun.stderr);
     assert.doesNotMatch(keyRun.stdout + keyRun.stderr, new RegExp(key));
     const hermesKeyYaml = readFileSync(join(m.home, ".hermes", "config.yaml"), "utf8");
     assert.match(hermesKeyYaml, /Authorization: "Bearer arc_sk_live_0123456789abcdefWXYZ"/);
+    const gooseKeyYaml = readFileSync(join(m.home, ".config", "goose", "config.yaml"), "utf8");
+    assert.match(gooseKeyYaml, /type: streamable_http[\s\S]*Authorization: "Bearer arc_sk_live_0123456789abcdefWXYZ"/);
     assert.deepEqual(readJson(join(m.home, ".config", "opencode", "opencode.json")).mcp.arcmira.headers, { Authorization: `Bearer ${key}` });
 });
 
@@ -409,8 +413,8 @@ test("setup detects T3 Code and Antigravity (via agy or ~/.gemini/config), suppo
         transport: { type: "http", url: MCP_URL, headers: [] },
     });
 
-    // Antigravity detected via ~/.gemini/config without colliding with Gemini CLI
-    assert.deepEqual(readJson(join(m.home, ".gemini", "config", "mcp_config.json")).mcpServers.arcmira, { url: MCP_URL });
+    // Antigravity detected via ~/.gemini/config with `{ serverUrl }` without colliding with Gemini CLI (`httpUrl`)
+    assert.deepEqual(readJson(join(m.home, ".gemini", "config", "mcp_config.json")).mcpServers.arcmira, { serverUrl: MCP_URL });
     assert.deepEqual(readJson(join(m.home, ".gemini", "settings.json")).mcpServers.arcmira, { httpUrl: MCP_URL });
 
     // --copy installs real copies (not symlinks) for non-universal hosts
@@ -457,20 +461,22 @@ test("setup detects T3 Code and Antigravity (via agy or ~/.gemini/config), suppo
     }
 });
 
-test("setup prevents T3 Code GEMINI_HOME collision, requires --yes in non-TTY, and skips CLI login nag after OAuth MCP wiring", async () => {
+test("setup prevents T3 Code GEMINI_HOME collision, blasts detected agents in non-TTY, and skips CLI login nag after OAuth MCP wiring", async () => {
     const m = machine();
-    // 1. Non-TTY bare `arcmira setup` (no --yes) defaults to non-mutating dry-run
+    // 1. Non-TTY bare `arcmira setup` (without --yes) blasts detected agents cleanly (so AI agents succeed on turn 1); --dry-run stays non-mutating
+    const dry = await arcmira(["setup", "--dry-run"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(dry.code, 0, dry.stderr);
+    assert.match(dry.stderr, /dry run: nothing changed/);
+    assert.equal(existsSync(join(m.home, ".cursor", "mcp.json")), false, "--dry-run must not write configs");
+
     const bare = await arcmira(["setup"], { ...m.env, NO_COLOR: "1" });
     assert.equal(bare.code, 0, bare.stderr);
-    assert.match(bare.stderr, /non-interactive shell: nothing changed/);
-    assert.equal(existsSync(join(m.home, ".cursor", "mcp.json")), false, "bare non-TTY setup must not write configs");
-    assert.equal(existsSync(join(m.home, ".agents", "skills")), false, "bare non-TTY setup must not write skills");
+    assert.equal(existsSync(join(m.home, ".cursor", "mcp.json")), true, "bare non-TTY setup configures detected agents");
+    assert.equal(existsSync(join(m.home, ".agents", "skills", "arcmira", "SKILL.md")), true, "bare non-TTY setup installs skills");
+    assert.match(bare.stdout, /Other agents: npx add-mcp https:\/\/mcp\.arcmira\.com\/mcp/);
+    assert.doesNotMatch(bare.stdout + bare.stderr, /arcmira login you@example\.com/);
 
-    // 2. OAuth `setup --yes` wires MCP and suppresses the `arcmira login` nag; `--no-mcp` keeps it
-    const oauthRun = await arcmira(["setup", "--yes", "--only", "cursor"], { ...m.env, NO_COLOR: "1" });
-    assert.equal(oauthRun.code, 0, oauthRun.stderr);
-    assert.doesNotMatch(oauthRun.stdout + oauthRun.stderr, /arcmira login you@example\.com/);
-
+    // 2. `--no-mcp` still prints the CLI login hint when no CLI key is present
     const cliOnlyRun = await arcmira(["setup", "--yes", "--only", "cursor", "--no-mcp"], { ...m.env, NO_COLOR: "1" });
     assert.equal(cliOnlyRun.code, 0, cliOnlyRun.stderr);
     assert.match(cliOnlyRun.stderr, /arcmira login you@example\.com/);
@@ -497,4 +503,150 @@ test("setup prevents T3 Code GEMINI_HOME collision, requires --yes in non-TTY, a
     } finally {
         rmSync(t3Home, { recursive: true, force: true });
     }
+});
+
+test("setup matches add-mcp@2.8.0 config paths and schemas for Windsurf, Zed, Cline, Droid, Kilo, Kimi, Grok CLI, Copilot CLI, OpenCode native, and Hermes profiles", async () => {
+    const home = mkdtempSync(join(tmpdir(), "arcmira-addmcp-"));
+    try {
+        const support = process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
+        const vscodeUser = join(support, "Code", "User");
+        const zedDir = process.platform === "darwin" || process.platform === "win32" ? join(support, "Zed") : join(home, ".config", "zed");
+        const clineExtDir = join(vscodeUser, "globalStorage", "saoudrizwan.claude-dev", "settings");
+
+        mkdirSync(join(home, ".codeium", "windsurf"), { recursive: true });
+        mkdirSync(zedDir, { recursive: true });
+        mkdirSync(clineExtDir, { recursive: true });
+        mkdirSync(join(home, ".factory"), { recursive: true });
+        mkdirSync(join(home, ".config", "kilo"), { recursive: true });
+        mkdirSync(join(home, ".kimi-code"), { recursive: true });
+        mkdirSync(join(home, ".grok"), { recursive: true });
+        writeFileSync(join(home, ".grok", "config.toml"), 'model = "grok-4"\n\n[mcp_servers.other]\nurl = "https://example.com/mcp"\n');
+        mkdirSync(join(home, ".copilot"), { recursive: true });
+        writeFileSync(join(home, ".copilot", "config.json"), "{}\n");
+        mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+        writeFileSync(join(home, ".config", "opencode", "opencode.json"), JSON.stringify({ mcp: { servers: { existing: { type: "remote", url: "https://example.com/mcp" } } } }, null, 2) + "\n");
+        mkdirSync(join(home, ".hermes", "profiles", "work"), { recursive: true });
+        writeFileSync(join(home, ".hermes", "active_profile"), "work\n");
+
+        const env = { HOME: home, PATH: "/usr/bin:/bin", XDG_CONFIG_HOME: join(home, ".config"), ARCMIRA_OFFLINE: "1", NO_COLOR: "1" };
+        const res = await arcmira(["setup", "--yes"], env);
+        assert.equal(res.code, 0, res.stderr);
+
+        // Windsurf: ~/.codeium/windsurf/mcp_config.json with serverUrl + skills under ~/.codeium/windsurf/skills
+        assert.deepEqual(readJson(join(home, ".codeium", "windsurf", "mcp_config.json")).mcpServers.arcmira, { serverUrl: MCP_URL });
+        assert.equal(existsSync(join(home, ".codeium", "windsurf", "skills", "arcmira", "SKILL.md")), true);
+
+        // Zed: context_servers with source/type/url/headers in platform settings.json
+        assert.deepEqual(readJson(join(zedDir, "settings.json")).context_servers.arcmira, {
+            source: "custom",
+            type: "http",
+            url: MCP_URL,
+            headers: {},
+        });
+
+        // Cline VS Code extension: globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json
+        assert.deepEqual(readJson(join(clineExtDir, "cline_mcp_settings.json")).mcpServers.arcmira, {
+            url: MCP_URL,
+            type: "streamableHttp",
+            disabled: false,
+        });
+
+        // Factory Droid: ~/.factory/mcp.json with type: "http"
+        assert.deepEqual(readJson(join(home, ".factory", "mcp.json")).mcpServers.arcmira, { type: "http", url: MCP_URL });
+
+        // Kilo Code: ~/.config/kilo/kilo.json under `mcp` with enabled: true
+        assert.deepEqual(readJson(join(home, ".config", "kilo", "kilo.json")).mcp.arcmira, {
+            type: "remote",
+            url: MCP_URL,
+            enabled: true,
+        });
+
+        // Kimi Code CLI: ~/.kimi-code/mcp.json with transport: "http"
+        assert.deepEqual(readJson(join(home, ".kimi-code", "mcp.json")).mcpServers.arcmira, {
+            transport: "http",
+            url: MCP_URL,
+        });
+
+        // Grok Build CLI: TOML ~/.grok/config.toml preserving existing table
+        const grokToml = readFileSync(join(home, ".grok", "config.toml"), "utf8");
+        assert.match(grokToml, /^model = "grok-4"$/m);
+        assert.match(grokToml, /^\[mcp_servers\.other\]\nurl = "https:\/\/example\.com\/mcp"$/m);
+        assert.match(grokToml, /^\[mcp_servers\.arcmira\]\nurl = "https:\/\/mcp\.arcmira\.com\/mcp"$/m);
+
+        // GitHub Copilot CLI: ~/.copilot/mcp-config.json with tools: ["*"]
+        assert.deepEqual(readJson(join(home, ".copilot", "mcp-config.json")).mcpServers.arcmira, {
+            type: "http",
+            url: MCP_URL,
+            tools: ["*"],
+        });
+
+        // OpenCode native `mcp.servers` layout preserved without injecting `enabled: true`
+        const ocNative = readJson(join(home, ".config", "opencode", "opencode.json"));
+        assert.deepEqual(ocNative.mcp.servers.arcmira, { type: "remote", url: MCP_URL });
+        assert.equal(ocNative.mcp.arcmira, undefined);
+
+        // Hermes active_profile resolves to ~/.hermes/profiles/work/config.yaml
+        const hermesWorkYaml = readFileSync(join(home, ".hermes", "profiles", "work", "config.yaml"), "utf8");
+        assert.match(hermesWorkYaml, /^mcp_servers:\n  arcmira:\n    url: https:\/\/mcp\.arcmira\.com\/mcp$/m);
+        assert.equal(existsSync(join(home, ".hermes", "config.yaml")), false);
+
+        // Idempotency across all 10 agents on second run
+        const second = await arcmira(["setup", "--yes", "--json"], env);
+        assert.equal(second.code, 0, second.stderr);
+        const lines = JSON.parse(second.stdout).lines;
+        assert.ok(lines.every((line) => /unchanged/.test(line)), lines.join("\n"));
+
+        // Grok Build CLI TOML upgrades cleanly with --auth key without leaking key and stays idempotent
+        const key = "arc_sk_live_toml_0123456789WXYZ";
+        const keyRes = await arcmira(["setup", "--yes", "--auth", "key", "--only", "grok-build-cli"], { ...env, ARCMIRA_API_KEY: key });
+        assert.equal(keyRes.code, 0, keyRes.stderr);
+        assert.doesNotMatch(keyRes.stdout + keyRes.stderr, new RegExp(key));
+        const grokKeyToml = readFileSync(join(home, ".grok", "config.toml"), "utf8");
+        assert.match(grokKeyToml, /\[mcp_servers\.arcmira\]\nurl = "https:\/\/mcp\.arcmira\.com\/mcp"\n\n\[mcp_servers\.arcmira\.headers\]\nAuthorization = "Bearer arc_sk_live_toml_0123456789WXYZ"/);
+        const keyAgain = await arcmira(["setup", "--yes", "--auth", "key", "--only", "grok-build-cli", "--json"], { ...env, ARCMIRA_API_KEY: key });
+        assert.ok(JSON.parse(keyAgain.stdout).lines.every((line) => /unchanged/.test(line)));
+
+        // Cline CLI fallback path (~/.cline/data/settings/cline_mcp_settings.json) when VS Code Cline extension is absent
+        const cliOnlyHome = mkdtempSync(join(tmpdir(), "arcmira-cline-cli-"));
+        try {
+            mkdirSync(join(cliOnlyHome, ".cline"), { recursive: true });
+            const clineRes = await arcmira(["setup", "--yes"], { HOME: cliOnlyHome, PATH: "/usr/bin:/bin", XDG_CONFIG_HOME: join(cliOnlyHome, ".config"), ARCMIRA_OFFLINE: "1", NO_COLOR: "1" });
+            assert.equal(clineRes.code, 0, clineRes.stderr);
+            assert.deepEqual(readJson(join(cliOnlyHome, ".cline", "data", "settings", "cline_mcp_settings.json")).mcpServers.arcmira, {
+                url: MCP_URL,
+                type: "streamableHttp",
+                disabled: false,
+            });
+        } finally {
+            rmSync(cliOnlyHome, { recursive: true, force: true });
+        }
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
+test("detectActiveAde identifies active harnesses in precedence order and pins active agent first in setup output", async () => {
+    const { detectActiveAde } = await import(new URL("../dist/cli/setup.js", import.meta.url).href);
+    assert.equal(detectActiveAde({ T3CODE_THREAD_ID: "t1", ANTIGRAVITY_AGENT: "1" }), "t3-code");
+    assert.equal(detectActiveAde({ CLAUDECODE: "1", TERM_PROGRAM: "vscode" }), "claude-code");
+    assert.equal(detectActiveAde({ CODEX_THREAD_ID: "c1" }), "codex");
+    assert.equal(detectActiveAde({ ANTIGRAVITY_AGENT: "1" }), "antigravity");
+    assert.equal(detectActiveAde({ CURSOR_TRACE_ID: "x", TERM_PROGRAM: "vscode" }), "grok-build-cursor");
+    assert.equal(detectActiveAde({ WINDSURF_SESSION: "1", TERM_PROGRAM: "vscode" }), "windsurf");
+    assert.equal(detectActiveAde({ OPENCODE: "1" }), "opencode");
+    assert.equal(detectActiveAde({ GEMINI_CLI: "1" }), "gemini");
+    assert.equal(detectActiveAde({ ZED_TERM: "true" }), "zed");
+    assert.equal(detectActiveAde({ TERM_PROGRAM: "WarpTerminal" }), "warp");
+    assert.equal(detectActiveAde({ TERM_PROGRAM: "vscode" }), "vscode");
+    assert.equal(detectActiveAde({ AI_AGENT: "hermes" }), "hermes-agent");
+    assert.equal(detectActiveAde({ TERM_PROGRAM: "Apple_Terminal" }), undefined);
+
+    const m = machine();
+    const res = await arcmira(["setup", "--yes", "--json"], { ...m.env, CURSOR_TRACE_ID: "cur_1" });
+    assert.equal(res.code, 0, res.stderr);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.active_agent, "grok-build-cursor");
+    assert.equal(parsed.agents[0].id, "grok-build-cursor");
+    assert.equal(parsed.agents[0].active, true);
+    assert.match(parsed.next[0], /^Grok Build \(Cursor\) \(active\): reload\/reopen if needed/);
 });

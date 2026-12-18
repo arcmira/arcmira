@@ -406,3 +406,17 @@ test("search and mentions visibly badge sponsored passages with [SPONSORED]", as
     assert.equal(m.code, 0, m.stderr);
     assert.match(m.stdout, /\[SPONSORED\]/);
 });
+
+test("momentum --days N prints requested window stats cleanly without conflicting 30d delta while --json stays intact", async () => {
+    const human90 = await arcmira(["momentum", "ent_14", "--days", "90"]);
+    assert.equal(human90.code, 0, human90.stderr);
+    assert.match(human90.stdout, /90 days to .*mentions_window=410  mentions_prior_window=245  delta_window=\+67\.3% \(\+165\)/);
+    assert.doesNotMatch(human90.stdout, /delta_30d|mentions_30d/);
+
+    const json90 = await arcmira(["momentum", "ent_14", "--days", "90", "--json"]);
+    assert.equal(json90.code, 0, json90.stderr);
+    const parsed = JSON.parse(json90.stdout).momentum[0];
+    assert.equal(parsed.window.days, 90);
+    assert.equal(parsed.volume.delta_30d_pct, 0);
+    assert.equal(parsed.volume.delta_window_pct, 67.3);
+});
