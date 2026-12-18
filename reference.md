@@ -140,7 +140,7 @@ Search indexed YouTube and podcast transcripts for passages matching a word or p
 
 | Field | Location | Required | Type |
 |---|---|---|---|
-| `q` | query | yes | string |
+| `q` | query | no | string |
 | `channel_ids` | query | no | string |
 | `channel` | query | no | string |
 | `entity_ids` | query | no | string |

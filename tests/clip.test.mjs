@@ -198,7 +198,9 @@ test("resolver extracts visitor data and enforces H.264/AAC quality ladders in I
         streamingData: {
             adaptiveFormats: [
                 { itag: 137, url: "https://rr1.googlevideo.com/v?expire=1900000000", mimeType: 'video/mp4; codecs="avc1.640028"', height: 1080 },
+                { itag: 299, url: "https://rr1.googlevideo.com/v60?expire=1900000000", mimeType: 'video/mp4; codecs="avc1.64002A"', height: 1080, fps: 60 },
                 { itag: 136, url: "https://rr1.googlevideo.com/v?expire=1900000000", mimeType: 'video/mp4; codecs="avc1.4d401f"', height: 720 },
+                { itag: 298, url: "https://rr1.googlevideo.com/v60-720?expire=1900000000", mimeType: 'video/mp4; codecs="avc1.4d4020"', height: 720, fps: 60 },
                 { itag: 134, url: "https://rr1.googlevideo.com/v?expire=1900000000", mimeType: 'video/mp4; codecs="avc1.4d401e"', height: 360 },
                 { itag: 140, url: "https://rr1.googlevideo.com/a?expire=1900000000", mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000 },
             ],
@@ -211,6 +213,9 @@ test("resolver extracts visitor data and enforces H.264/AAC quality ladders in I
     assert.equal(clip.parseInnerTubePlayer(payload, "720p")?.video.itag, 136);
     assert.equal(clip.parseInnerTubePlayer(payload, "360p")?.video.itag, 134);
     assert.equal(clip.parseInnerTubePlayer(payload, "720p")?.audio?.itag, 140);
+    const only60 = { ...payload, streamingData: { ...payload.streamingData, adaptiveFormats: payload.streamingData.adaptiveFormats.filter((f) => [299, 298, 140].includes(f.itag)) } };
+    assert.equal(clip.parseInnerTubePlayer(only60, "1080p")?.video.itag, 299);
+    assert.equal(clip.parseInnerTubePlayer(only60, "720p")?.video.itag, 298);
 
     const mockFetch = async () => new Response(JSON.stringify(payload), { status: 200 });
     const resolved720 = await clip.resolveInnerTube("v1X9Fqs5a14", mockFetch, "720p");
@@ -227,6 +232,45 @@ test("resolver extracts visitor data and enforces H.264/AAC quality ladders in I
     const resolvedFallback = await clip.resolveYtDlp("v1X9Fqs5a14", async () => ytdlpJson, "720p");
     assert.equal(resolvedFallback.video.format_id, "136");
     assert.equal(resolvedFallback.audio?.format_id, "140");
+    // yt-dlp fallback when 1080p is absent on a 720p-only video (no mimeType field in yt-dlp JSON)
+    const resolved1080From720YtDlp = await clip.resolveYtDlp("v1X9Fqs5a14", async () => ytdlpJson, "1080p");
+    assert.equal(resolved1080From720YtDlp.video.format_id, "136");
+
+    // resolveStreams falls through when VisionOS only yields 360p, picking higher resolution from Android VR or yt-dlp
+    const mkResolved = (itag, height, resolver) => ({
+        video: { itag, url: `https://rr1.googlevideo.com/${itag}`, height, width: height === 1080 ? 1920 : height === 720 ? 1280 : 640 },
+        audio: { itag: 140, url: "https://rr1.googlevideo.com/140" },
+        resolver,
+    });
+    const upgraded = await clip.resolveStreams("v1X9Fqs5a14", "1080p", undefined, {
+        resolveVisionOs: async () => mkResolved(134, 360, "innertube-visionos"),
+        resolveInnerTube: async () => mkResolved(299, 1080, "innertube-android-vr"),
+        detectYtDlp: async () => ({ installed: false, numeric: 0 }),
+        findOnPath: () => undefined,
+    });
+    assert.equal(upgraded.resolver, "innertube-android-vr");
+    assert.equal(upgraded.video.itag, 299);
+
+    // Keeps highest available across all resolvers when none reaches 1080p
+    const bestAvailable = await clip.resolveStreams("v1X9Fqs5a14", "1080p", undefined, {
+        resolveVisionOs: async () => mkResolved(134, 360, "innertube-visionos"),
+        resolveInnerTube: async () => mkResolved(298, 720, "innertube-android-vr"),
+        detectYtDlp: async () => ({ installed: true, bin: "yt-dlp", numeric: 20261021 }),
+        resolveYtDlp: async () => mkResolved(134, 360, "yt-dlp"),
+        findOnPath: () => undefined,
+    });
+    assert.equal(bestAvailable.resolver, "innertube-android-vr");
+    assert.equal(bestAvailable.video.itag, 298);
+
+    // Quality classification: cinemascope 1920x800 itag 137 is NOT downgraded, 640x360 itag 134 IS downgraded
+    const cinema = clip.classifyStreamQuality({ itag: 137, width: 1920, height: 800 }, "1080p");
+    assert.equal(cinema.actualQuality, "1080p");
+    assert.equal(cinema.qualityDowngraded, false);
+    assert.equal(cinema.warning, undefined);
+    const downgraded = clip.classifyStreamQuality({ itag: 134, width: 640, height: 360 }, "1080p");
+    assert.equal(downgraded.actualQuality, "360p");
+    assert.equal(downgraded.qualityDowngraded, true);
+    assert.match(downgraded.warning, /Requested 1080p.*360p/);
 });
 
 test("WindowCache and ClipStore enforce LRU cap, isolation, and covering-window hits", () => {

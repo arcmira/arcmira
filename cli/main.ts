@@ -1012,7 +1012,7 @@ const COMMANDS: Record<string, Command> = {
         },
         run: ({ client, positionals, values: v }) =>
             client.transcripts.search({
-                q: positionals.join(" ").trim(),
+                q: positionals.join(" ").trim() || undefined,
                 channel_ids: many(v.channel).join(",") || undefined,
                 entity_ids: many(v.entity).join(",") || undefined,
                 about: many(v.about).join(",") || undefined,
@@ -1997,6 +1997,7 @@ const COMMANDS: Record<string, Command> = {
                 : (r.mode ?? (r.exact ? "smart-cut" : "stream-copy"));
             console.log(`${c.green("✓")} ${c.bold("Saved")} ${dest}`);
             console.log(`  ${dims} H.264/AAC · ${dur}s · ${mb} MB · faststart · ${mode} ${c.dim(`(${elapsed}s)`)}`);
+            if (r.qualityDowngraded) console.log(`  ${c.yellow("Warning:")} ${r.warning ?? `Requested ${r.requestedQuality}, received ${r.height}p.`}`);
             console.log(`  ${c.dim("Open on Arcmira:")} arcmira clip open ${r.videoId} --start ${r.start} --end ${r.end}`);
             if (r.setupTip) {
                 console.log(`  ${c.dim("Tip: connect Arcmira MCP + skills to your coding agents with: arcmira setup")}`);

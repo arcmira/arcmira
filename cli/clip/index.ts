@@ -244,9 +244,12 @@ export async function runClip(positionals: string[], values: Record<string, unkn
             actualEnd: Number(clip.actualEnd.toFixed(3)),
             duration: Number(clip.duration.toFixed(3)),
             quality: clip.quality,
+            requestedQuality: clip.requestedQuality,
+            actualQuality: clip.actualQuality,
             width: clip.width,
             height: clip.height,
             itag: clip.itag,
+            ...(clip.qualityDowngraded ? { qualityDowngraded: true, warning: clip.warning } : {}),
             exact: clip.exact,
             mode: clip.exact ? "smart-cut" : "stream-copy",
             bytes: clip.data.length,
@@ -267,6 +270,6 @@ export async function runClip(positionals: string[], values: Record<string, unkn
 export { createClipServer, parseByteRange } from "./server";
 export { formatClock, formatDecimalMb, formatPrewarmWindow, parseVideoId, parseTimestamp, parseQuality, normalizeWindow, studioWindow } from "./parse";
 export { parseSidx, findInitAndSidxBounds, selectSidxWindow } from "./sidx";
-export { parseInnerTubePlayer, resolveInnerTube, resolveVisionOs, resolveYtDlp, extractVisitorData, detectYtDlp } from "./resolver";
+export { classifyStreamQuality, parseInnerTubePlayer, resolveInnerTube, resolveStreams, resolveVisionOs, resolveYtDlp, extractVisitorData, detectYtDlp } from "./resolver";
 export { WindowCache, ClipStore, windowKey } from "./cache";
 export { shutdownClipEngine, clearClipState } from "./engine";

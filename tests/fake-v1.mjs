@@ -195,7 +195,7 @@ export async function startFake() {
         req.on("end", () => {
             const url = new URL(req.url, "http://fake");
             const json = raw ? JSON.parse(raw) : null;
-            requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body: json });
+            requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), queryHasQ: url.searchParams.has("q"), headers: req.headers, body: json });
             const route = ROUTES.find(([method, pattern]) => method === req.method && pattern.test(url.pathname));
             const [status, payload, headers] = route ? route[2](url.pathname.match(route[1]), url, json) : [404, notFoundBody("route_not_found", `no fake for ${req.method} ${url.pathname}`)];
             res.writeHead(status, { "content-type": "application/json", "x-request-id": "req_fake", ...headers });

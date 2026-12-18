@@ -311,7 +311,17 @@ test("search sends ids and the class vocabulary to GET /v1/search", async () => 
     assert.match(r.stdout, /https:\/\/arcmira\.com\/watch\?v=dQw4w9WgXcQ&t=1/);
     const browse = await arcmira(["search", "--by", "ent_91", "--limit", "5"]);
     assert.equal(browse.code, 0, browse.stderr);
-    assert.deepEqual(fake.requests.at(-1).query, { q: "", by: "ent_91", limit: "5" });
+    assert.deepEqual(fake.requests.at(-1).query, { by: "ent_91", limit: "5" });
+    assert.equal(fake.requests.at(-1).queryHasQ, false);
+    const about = await arcmira(["search", "--about", "ent_140750", "--kind", "sponsored"]);
+    assert.equal(about.code, 0, about.stderr);
+    assert.equal(fake.requests.at(-1).queryHasQ, false);
+    assert.equal(fake.requests.at(-1).query.q, undefined);
+    assert.equal(fake.requests.at(-1).query.about, "ent_140750");
+    assert.equal(fake.requests.at(-1).query.kind, "sponsored");
+    const query = await arcmira(["search", "agent payments"]);
+    assert.equal(query.code, 0, query.stderr);
+    assert.equal(fake.requests.at(-1).query.q, "agent payments");
     assert.equal((await arcmira(["search"])).code, 2);
     assert.equal((await arcmira(["search", "x", "--by", "ent_91"])).code, 2);
     assert.equal((await arcmira(["search", "x y", "--kind", "recommendation_organic"])).code, 2);

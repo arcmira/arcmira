@@ -47,7 +47,7 @@ export function applyCors(req: IncomingMessage, res: ServerResponse): void {
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader(
         "Access-Control-Expose-Headers",
-        "Content-Length, Content-Range, Accept-Ranges, ETag, X-Clip-Window-Start, X-Clip-Window-End, X-Clip-Video-Duration, X-Clip-Duration, X-Clip-Quality, X-Clip-Itag, X-Clip-Engine, X-Clip-Cache",
+        "Content-Length, Content-Range, Accept-Ranges, ETag, X-Clip-Window-Start, X-Clip-Window-End, X-Clip-Video-Duration, X-Clip-Duration, X-Clip-Quality, X-Clip-Requested-Quality, X-Clip-Actual-Quality, X-Clip-Quality-Downgraded, X-Clip-Warning, X-Clip-Itag, X-Clip-Engine, X-Clip-Cache",
     );
 }
 
@@ -175,6 +175,9 @@ export function createClipServer(port = 47891, host = "127.0.0.1") {
                 "X-Clip-Video-Duration": String(clip.videoDuration ?? clip.duration),
                 "X-Clip-Duration": String(Number(clip.duration.toFixed(3))),
                 "X-Clip-Quality": clip.quality,
+                "X-Clip-Requested-Quality": clip.requestedQuality ?? clip.quality,
+                "X-Clip-Actual-Quality": clip.actualQuality ?? clip.quality,
+                ...(clip.qualityDowngraded ? { "X-Clip-Quality-Downgraded": "true", "X-Clip-Warning": clip.warning ?? "" } : {}),
                 "X-Clip-Itag": clip.itag,
                 "X-Clip-Engine": "arcmira-clipd",
                 "X-Clip-Cache": clip.cache,

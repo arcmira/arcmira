@@ -49,6 +49,10 @@ export type ClipResult = {
     duration: number;
     itag: string;
     quality: Quality;
+    requestedQuality: Quality;
+    actualQuality?: Quality;
+    qualityDowngraded?: boolean;
+    warning?: string;
     width?: number;
     height?: number;
     cache: "HIT" | "MISS";

@@ -4,13 +4,11 @@ import type * as Arcmira from "../../../../index.js";
 
 /**
  * @example
- *     {
- *         q: "q"
- *     }
+ *     {}
  */
 export interface SearchTranscriptsRequest {
     /** One topic or phrase. Do not concatenate unrelated names; make one call per topic. */
-    q: string;
+    q?: string;
     /** Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve. */
     channel_ids?: string;
     /** Alias of channel_ids for code-mode clients; the union of both is the scope. */

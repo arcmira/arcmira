@@ -40,19 +40,17 @@ export class TranscriptsClient {
      * @throws {@link errors.ArcmiraTimeoutError}
      *
      * @example
-     *     await client.transcripts.search({
-     *         q: "q"
-     *     })
+     *     await client.transcripts.search()
      */
     public search(
-        request: Arcmira.SearchTranscriptsRequest,
+        request: Arcmira.SearchTranscriptsRequest = {},
         requestOptions?: TranscriptsClient.RequestOptions,
     ): core.HttpResponsePromise<Arcmira.TranscriptSearchResponse> {
         return core.HttpResponsePromise.fromPromise(this.__search(request, requestOptions));
     }
 
     private async __search(
-        request: Arcmira.SearchTranscriptsRequest,
+        request: Arcmira.SearchTranscriptsRequest = {},
         requestOptions?: TranscriptsClient.RequestOptions,
     ): Promise<core.WithRawResponse<Arcmira.TranscriptSearchResponse>> {
         const {

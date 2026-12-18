@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ClipStore, WindowCache, segmentKey, windowKey, type CachedClipEntry } from "./cache";
 import { closeHttpPools, fetchByteRange, fetchSpansParallel, type SpanTask } from "./http";
 import { parseQuality, parseVideoId, validateWindow } from "./parse";
-import { ANDROID_VR_USER_AGENT, invalidateVisitorCache, resolveStreams } from "./resolver";
+import { ANDROID_VR_USER_AGENT, classifyStreamQuality, invalidateVisitorCache, resolveStreams } from "./resolver";
 import { findInitAndSidxBounds, parseSidx, selectSidxWindow, type SidxReference, type SidxWindow } from "./sidx";
 import { ClipError, type ClipMode, type ClipRequest, type ClipResult, type Quality, type ResolvedStreams, type StreamFormat } from "./types";
 
@@ -682,8 +682,7 @@ export async function makeClip(input: ClipRequest): Promise<ClipResult> {
                 try {
                     input.onProgress?.("Resolving streams…");
                     const session = await getSession(videoId, quality, attempt > 0, input.signal);
-                    const width = Number(session.video.format.width) || (quality === "1080p" ? 1920 : quality === "720p" ? 1280 : 640);
-                    const height = Number(session.video.format.height) || (quality === "1080p" ? 1080 : quality === "720p" ? 720 : 360);
+                    const { width, height, actualQuality, qualityDowngraded, warning } = classifyStreamQuality(session.video.format, quality);
 
                     if (session.video.progressive) {
                         input.onProgress?.(`Fetching ${quality} stream…`);
@@ -701,6 +700,10 @@ export async function makeClip(input: ClipRequest): Promise<ClipResult> {
                             duration: win.duration,
                             itag: session.itag,
                             quality,
+                            requestedQuality: quality,
+                            actualQuality,
+                            qualityDowngraded,
+                            warning,
                             width,
                             height,
                             exact,
@@ -762,6 +765,10 @@ export async function makeClip(input: ClipRequest): Promise<ClipResult> {
                         duration: Math.max(0.1, actualEnd - actualStart),
                         itag: session.itag,
                         quality,
+                        requestedQuality: quality,
+                        actualQuality,
+                        qualityDowngraded,
+                        warning,
                         width,
                         height,
                         exact,

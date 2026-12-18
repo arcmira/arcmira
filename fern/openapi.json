@@ -8465,7 +8465,7 @@
               "minLength": 2,
               "description": "One topic or phrase. Do not concatenate unrelated names; make one call per topic."
             },
-            "required": true,
+            "required": false,
             "description": "One topic or phrase. Do not concatenate unrelated names; make one call per topic.",
             "name": "q",
             "in": "query"

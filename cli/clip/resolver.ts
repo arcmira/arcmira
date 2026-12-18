@@ -15,10 +15,19 @@ export const ANDROID_VR_USER_AGENT =
     "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
 const QUALITY_ITAGS: Record<Quality, readonly string[]> = {
-    "1080p": ["137", "136", "134", "18"],
-    "720p": ["136", "134", "18"],
+    "1080p": ["137", "299"],
+    "720p": ["136", "298"],
     "360p": ["134", "18"],
 };
+
+const FALLBACK_ITAGS: Record<Quality, readonly string[]> = {
+    "1080p": ["136", "298", "135", "134", "18"],
+    "720p": ["135", "134", "18"],
+    "360p": ["18"],
+};
+
+const QUALITY_HEIGHTS: Record<Quality, number> = { "1080p": 1080, "720p": 720, "360p": 360 };
+const QUALITY_WIDTHS: Record<Quality, number> = { "1080p": 1920, "720p": 1280, "360p": 640 };
 
 type VisitorSession = {
     visitorData: string;
@@ -134,20 +143,78 @@ export function parseUrlExpiryMs(urlStr: string | undefined): number | undefined
     return undefined;
 }
 
+function isMp4H264(f: StreamFormat): boolean {
+    const mime = String(f.mimeType ?? "");
+    if (mime.startsWith("video/mp4") && /avc1/i.test(mime)) return true;
+    const vcodec = String(f.vcodec ?? "");
+    if (/avc1/i.test(vcodec)) {
+        const ext = String(f.ext ?? "").toLowerCase();
+        return !ext || ext === "mp4";
+    }
+    return false;
+}
+
 function selectH264Video(formats: StreamFormat[], quality: Quality): StreamFormat | undefined {
     const ladder = QUALITY_ITAGS[quality];
     for (const id of ladder) {
         const match = formats.find((f) => String(f.itag ?? f.format_id ?? "") === id && Boolean(f.url));
         if (match) return match;
     }
-    const maxH = quality === "1080p" ? 1080 : quality === "720p" ? 720 : 360;
-    const h264 = formats.filter(
-        (f) => String(f.mimeType ?? "").startsWith("video/mp4") && /avc1/i.test(String(f.mimeType)) && Number(f.height) > 0 && Boolean(f.url),
-    );
-    if (!h264.length) return undefined;
-    const within = h264.filter((f) => Number(f.height) <= maxH);
-    const pool = within.length ? within : h264;
-    return [...pool].sort((a, b) => Number(b.height ?? 0) - Number(a.height ?? 0))[0];
+    const maxH = QUALITY_HEIGHTS[quality];
+    const h264 = formats.filter((f) => isMp4H264(f) && Number(f.height) > 0 && Boolean(f.url));
+    if (h264.length) {
+        const within = h264.filter((f) => Number(f.height) <= maxH);
+        const pool = within.length ? within : h264;
+        return [...pool].sort((a, b) => Number(b.height ?? 0) - Number(a.height ?? 0))[0];
+    }
+    for (const id of FALLBACK_ITAGS[quality]) {
+        const match = formats.find((f) => String(f.itag ?? f.format_id ?? "") === id && Boolean(f.url));
+        if (match) return match;
+    }
+    return undefined;
+}
+
+function streamHeight(stream: StreamFormat | undefined): number {
+    const height = Number(stream?.height);
+    if (height > 0) return height;
+    const id = String(stream?.itag ?? stream?.format_id ?? "");
+    if (["137", "299"].includes(id)) return 1080;
+    if (["136", "298"].includes(id)) return 720;
+    if (id === "135") return 480;
+    if (["134", "18"].includes(id)) return 360;
+    return 0;
+}
+
+export function classifyStreamQuality(
+    stream: StreamFormat | undefined,
+    requestedQuality: Quality,
+): { width: number; height: number; actualQuality: Quality; qualityDowngraded: boolean; warning?: string } {
+    const id = String(stream?.itag ?? stream?.format_id ?? "");
+    const inferredHeight = ["137", "299"].includes(id) ? 1080 : ["136", "298"].includes(id) ? 720 : id === "135" ? 480 : ["134", "18"].includes(id) ? 360 : 0;
+    const height = Number(stream?.height) || inferredHeight || QUALITY_HEIGHTS[requestedQuality];
+    const width = Number(stream?.width) || (height >= 1080 ? 1920 : height >= 720 ? 1280 : height >= 480 ? 854 : 640);
+    const is1080 = ["137", "299"].includes(id) || height >= 1080 || width >= QUALITY_WIDTHS["1080p"];
+    const is720 = is1080 || ["136", "298"].includes(id) || height >= 720 || width >= QUALITY_WIDTHS["720p"];
+    const actualQuality: Quality = is1080 ? "1080p" : is720 ? "720p" : "360p";
+    const met = requestedQuality === "1080p" ? is1080 : requestedQuality === "720p" ? is720 : true;
+    const qualityDowngraded = !met;
+    const warning = qualityDowngraded
+        ? `Requested ${requestedQuality} but the highest available H.264 stream was ${height}p.`
+        : undefined;
+    return { width, height, actualQuality, qualityDowngraded, warning };
+}
+
+function streamMeetsQuality(streams: ResolvedStreams, quality: Quality): boolean {
+    return !classifyStreamQuality(streams.video, quality).qualityDowngraded;
+}
+
+function betterStreams(a: ResolvedStreams | undefined, b: ResolvedStreams): ResolvedStreams {
+    if (!a) return b;
+    const ah = streamHeight(a.video);
+    const bh = streamHeight(b.video);
+    if (bh > ah) return b;
+    if (bh === ah && Boolean(b.audio || b.progressive) && !Boolean(a.audio || a.progressive)) return b;
+    return a;
 }
 
 function selectAacAudio(formats: StreamFormat[]): StreamFormat | undefined {
@@ -379,12 +446,10 @@ export async function resolveYtDlp(
     run: (bin: string, args: string[]) => Promise<string> = defaultRun,
     quality: Quality = "1080p",
 ): Promise<ResolvedStreams> {
-    const ladder = quality === "1080p" ? "137+140/136+140/134+140/18" : quality === "720p" ? "136+140/134+140/18" : "134+140/18";
+    const ladder = quality === "1080p" ? "137+140/299+140/136+140/298+140/134+140/18" : quality === "720p" ? "136+140/298+140/134+140/18" : "134+140/18";
     const raw = await run("yt-dlp", [
         "--dump-single-json",
         "--no-warnings",
-        "--extractor-args",
-        "youtube:player_client=visionos",
         "-f",
         ladder,
         `https://www.youtube.com/watch?v=${videoId}`,
@@ -392,9 +457,11 @@ export async function resolveYtDlp(
     const payload = JSON.parse(raw);
     const formats: StreamFormat[] = payload.formats ?? [];
     const preferred = QUALITY_ITAGS[quality];
-    const video = preferred.map((id) => formats.find((f) => String(f.format_id ?? f.itag) === id && Boolean(f.url))).find(Boolean);
+    const video = preferred.map((id) => formats.find((f) => String(f.format_id ?? f.itag) === id && Boolean(f.url))).find(Boolean)
+        ?? selectH264Video(formats, quality);
     const isProgressive = String(video?.format_id ?? video?.itag ?? "") === "18";
-    const audio = isProgressive ? undefined : formats.find((f) => String(f.format_id ?? f.itag) === "140" && Boolean(f.url));
+    const audio = isProgressive ? undefined : formats.find((f) => /^(?:140)(?:-|$)/.test(String(f.format_id ?? f.itag ?? "")) && Boolean(f.url) && /mp4a/i.test(String(f.acodec ?? f.mimeType ?? "")))
+        ?? formats.find((f) => String(f.format_id ?? f.itag) === "140" && Boolean(f.url));
     if (!video?.url) throw new ClipError("yt-dlp returned no MP4 video", 502, "ytdlp_no_streams");
     return {
         video,
@@ -414,12 +481,35 @@ async function defaultRun(bin: string, args: string[], signal?: AbortSignal): Pr
     );
 }
 
-export async function resolveStreams(videoId: string, quality: Quality = "1080p", signal?: AbortSignal): Promise<ResolvedStreams> {
+export type ResolveStreamsDeps = {
+    resolveVisionOs?: typeof resolveVisionOs;
+    resolveInnerTube?: typeof resolveInnerTube;
+    detectYtDlp?: typeof detectYtDlp;
+    resolveYtDlp?: typeof resolveYtDlp;
+    findOnPath?: typeof findOnPath;
+    run?: (bin: string, args: string[]) => Promise<string>;
+};
+
+export async function resolveStreams(
+    videoId: string,
+    quality: Quality = "1080p",
+    signal?: AbortSignal,
+    deps: ResolveStreamsDeps = {},
+): Promise<ResolvedStreams> {
     const errors: string[] = [];
+    let best: ResolvedStreams | undefined;
+    const visionOsFn = deps.resolveVisionOs ?? resolveVisionOs;
+    const innerTubeFn = deps.resolveInnerTube ?? resolveInnerTube;
+    const detectYtDlpFn = deps.detectYtDlp ?? detectYtDlp;
+    const ytDlpFn = deps.resolveYtDlp ?? resolveYtDlp;
+    const findPathFn = deps.findOnPath ?? findOnPath;
+    const run = deps.run ?? ((bin: string, args: string[]) => defaultRun(bin, args, signal));
 
     // 1. Primary fast path: direct InnerTube VISIONOS with cached sw.js_data visitor (~235ms warm / ~670ms cold, zero Python).
     try {
-        return await resolveVisionOs(videoId, quality, signal);
+        const resolved = await visionOsFn(videoId, quality, signal);
+        best = betterStreams(best, resolved);
+        if (streamMeetsQuality(resolved, quality)) return resolved;
     } catch (err) {
         if (signal?.aborted) throw err;
         errors.push(`visionos: ${(err as Error).message}`);
@@ -427,32 +517,37 @@ export async function resolveStreams(videoId: string, quality: Quality = "1080p"
 
     // 2. Secondary direct path: InnerTube ANDROID_VR (zero Python).
     try {
-        return await resolveInnerTube(videoId, undefined, quality, signal);
+        const resolved = await innerTubeFn(videoId, undefined, quality, signal);
+        best = betterStreams(best, resolved);
+        if (streamMeetsQuality(resolved, quality)) return resolved;
     } catch (err) {
         if (signal?.aborted) throw err;
         errors.push(`android_vr: ${(err as Error).message}`);
     }
 
     // 3. Resilient fallback: recent local yt-dlp (>= 2026.08) -> pinned uvx yt-dlp -> any local yt-dlp.
-    const ytdlp = await detectYtDlp(true);
-    const run = (bin: string, args: string[]) => defaultRun(bin, args, signal);
+    const ytdlp = await detectYtDlpFn(true);
 
     if (ytdlp.installed && ytdlp.numeric >= 20260800) {
         try {
-            return await resolveYtDlp(videoId, run, quality);
+            const resolved = await ytDlpFn(videoId, run, quality);
+            best = betterStreams(best, resolved);
+            if (streamMeetsQuality(resolved, quality)) return resolved;
         } catch (err) {
             if (signal?.aborted) throw err;
             errors.push(`yt-dlp: ${(err as Error).message}`);
         }
     }
 
-    if (findOnPath("uvx")) {
+    if (findPathFn("uvx")) {
         try {
-            return await resolveYtDlp(
+            const resolved = await ytDlpFn(
                 videoId,
                 (_bin, args) => run("uvx", ["--quiet", "--from", "yt-dlp[default,curl-cffi]==2026.10.21", "yt-dlp", ...args]),
                 quality,
             );
+            best = betterStreams(best, resolved);
+            if (streamMeetsQuality(resolved, quality)) return resolved;
         } catch (err) {
             if (signal?.aborted) throw err;
             errors.push(`uvx: ${(err as Error).message}`);
@@ -461,12 +556,15 @@ export async function resolveStreams(videoId: string, quality: Quality = "1080p"
 
     if (ytdlp.installed && ytdlp.numeric < 20260800) {
         try {
-            return await resolveYtDlp(videoId, run, quality);
+            const resolved = await ytDlpFn(videoId, run, quality);
+            best = betterStreams(best, resolved);
+            if (streamMeetsQuality(resolved, quality)) return resolved;
         } catch (err) {
             if (signal?.aborted) throw err;
             errors.push(`yt-dlp-legacy: ${(err as Error).message}`);
         }
     }
 
+    if (best) return best;
     throw new ClipError(`unable to resolve YouTube streams (${errors.join("; ")})`, 502, "resolve_failed");
 }
