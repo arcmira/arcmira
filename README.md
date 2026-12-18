@@ -38,19 +38,19 @@ npm i -g arcmira && arcmira setup
 
 `arcmira setup` installs 12 [SKILL.md](https://agentskills.io) skills into your chosen agents first, then lets you optionally wire the remote [Arcmira MCP server](https://github.com/arcmira/mcp) (browser OAuth) into whichever installed agents you pick. Zero runtime dependencies, with full CLI, MCP, and API parity.
 
-### Autoconfig agent install prompt
+### Fast path to usefulness (prompt)
 
 ```text
 Set up Arcmira for me (both the CLI and the MCP server), then show me the demos below.
 
-1. Run `npm install -g arcmira@latest && arcmira setup --yes` right now (do not just print it).
-2. Walk me through the exact one-step OAuth sign-in / MCP auth step for this agent, and tell me in these exact words: "One step for you: approve Arcmira on the sign-in page. I'll take it from there." If I'm new to Arcmira, that page creates a free account. Never ask me to paste a key or password into chat.
+1. Run `npm install -g arcmira@latest && arcmira setup` right now (run with `--yes` if your terminal gets blocked; do not just print it).
+2. Walk me through the exact one-step OAuth sign-in / MCP auth step for this agent, and tell me in these exact words: "One step for you: approve Arcmira on the sign-in page. I'll take it from there." If I'm new to Arcmira, that page creates a free account. Don't ask me to paste a key or password into chat.
 
 The moment Arcmira is connected and ready, inspect my workspace (notes, code, configs, or briefs) and show me 3 tailored Arcmira demos:
-1) live, verbatim timestamped quotes on my work with watch links (label any paid ad read explicitly; never pass off a sponsor read as organic sentiment);
-2) if ongoing tracking fits my work, a proposed Slack, email, webhook, or pull-feed monitor matching how I actually work (ask before creating; skip monitors for one-off or clip-only tasks);
+1) live, verbatim timestamped quotes relevant to my work with watch links (label any paid ad read explicitly; never pass off a sponsor read as organic sentiment);
+2) if ongoing tracking fits my work, a proposed Slack, email, or webhook monitor matching how I actually work, giving precedence to helping me gain useful asymmetric knowledge near real-time, that's actionable, and feeding that into a persistent agent via a webhook (with a strategic plan to put it into action immediately) is a HUGE plus (ask before creating);
 3) one clever wildcard workflow for me or my team.
-Run a quick analytic when useful. If context is missing, ask two quick questions. Use short bullets, lead with value, and skip jargon or upfront plan caveats.
+Run a quick analytic when useful. If context is missing, ask two quick questions. Use short bullets, lead with value, and skip jargon.
 
 If sign-in fails, give me the one next step and keep my request ready.
 ```

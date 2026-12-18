@@ -64,7 +64,7 @@ test("README.md CLI commands execute cleanly against v1", async () => {
         const markdown = readFileSync(new URL("../README.md", import.meta.url), "utf8");
         assert.doesNotMatch(markdown, /[\u2014\u2013]/, "README contains no em/en dashes");
         assert.doesNotMatch(markdown, /you@example\.com/, "README does not show email placeholder login");
-        assert.ok(markdown.includes("npm install -g arcmira@latest && arcmira setup --yes"), "README carries the hillclimbed CLI install prompt");
+        assert.ok(markdown.includes("npm install -g arcmira@latest && arcmira setup` right now (run with `--yes` if your terminal gets blocked"), "README carries the Autoconfig and demo prompt");
         assert.ok(markdown.includes("<summary>Search exact quotes and filter by speaker</summary>"), "README uses speaker-search fold");
         const env = { ...process.env, ARCMIRA_NO_UPDATE_CHECK: "1", ARCMIRA_OFFLINE: "1" };
         for (const args of [
