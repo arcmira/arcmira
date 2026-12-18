@@ -456,3 +456,45 @@ test("setup detects T3 Code and Antigravity (via agy or ~/.gemini/config), suppo
         rmSync(agyHome, { recursive: true, force: true });
     }
 });
+
+test("setup prevents T3 Code GEMINI_HOME collision, requires --yes in non-TTY, and skips CLI login nag after OAuth MCP wiring", async () => {
+    const m = machine();
+    // 1. Non-TTY bare `arcmira setup` (no --yes) defaults to non-mutating dry-run
+    const bare = await arcmira(["setup"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(bare.code, 0, bare.stderr);
+    assert.match(bare.stderr, /non-interactive shell: nothing changed/);
+    assert.equal(existsSync(join(m.home, ".cursor", "mcp.json")), false, "bare non-TTY setup must not write configs");
+    assert.equal(existsSync(join(m.home, ".agents", "skills")), false, "bare non-TTY setup must not write skills");
+
+    // 2. OAuth `setup --yes` wires MCP and suppresses the `arcmira login` nag; `--no-mcp` keeps it
+    const oauthRun = await arcmira(["setup", "--yes", "--only", "cursor"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(oauthRun.code, 0, oauthRun.stderr);
+    assert.doesNotMatch(oauthRun.stdout + oauthRun.stderr, /arcmira login you@example\.com/);
+
+    const cliOnlyRun = await arcmira(["setup", "--yes", "--only", "cursor", "--no-mcp"], { ...m.env, NO_COLOR: "1" });
+    assert.equal(cliOnlyRun.code, 0, cliOnlyRun.stderr);
+    assert.match(cliOnlyRun.stderr, /arcmira login you@example\.com/);
+
+    // 3. T3 Code's Antigravity GEMINI_HOME must never trigger Gemini CLI or write settings.json/skills into the provider dir
+    const t3Home = mkdtempSync(join(tmpdir(), "arcmira-t3-gemini-"));
+    try {
+        const providerDir = join(t3Home, ".t3", "userdata", "providers", "antigravity", "abc123");
+        mkdirSync(join(providerDir, "config"), { recursive: true });
+        const t3Env = {
+            HOME: t3Home,
+            PATH: "/usr/bin:/bin",
+            XDG_CONFIG_HOME: join(t3Home, ".config"),
+            GEMINI_HOME: providerDir,
+            ARCMIRA_OFFLINE: "1",
+            NO_COLOR: "1",
+        };
+        const res = await arcmira(["setup", "--yes"], t3Env);
+        assert.equal(res.code, 0, res.stderr);
+        assert.doesNotMatch(res.stdout, /Gemini CLI/, "T3 Antigravity GEMINI_HOME must not detect Gemini CLI");
+        assert.equal(existsSync(join(providerDir, "settings.json")), false, "must not write Gemini settings.json into Antigravity provider dir");
+        assert.equal(existsSync(join(providerDir, "skills")), false, "must not write Gemini skills into Antigravity provider dir");
+        assert.equal(existsSync(join(providerDir, "config", "mcp_config.json")), true, "Antigravity mcp_config.json still configured");
+    } finally {
+        rmSync(t3Home, { recursive: true, force: true });
+    }
+});

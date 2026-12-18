@@ -60,6 +60,9 @@ const ROUTES = [
         b.query = url.searchParams.get("q");
         b.chunks[0].text = `${b.query} on air`;
         b.chunks[0].watch_url = "https://arcmira.com/watch?v=dQw4w9WgXcQ&t=1";
+        if (url.searchParams.get("q") === "sponsored_chunk" || url.searchParams.get("kind") === "sponsored") {
+            b.chunks[0].sponsored = true;
+        }
         b.window = { after: url.searchParams.get("after"), before: url.searchParams.get("before") };
         return [200, b];
     }],
@@ -77,7 +80,13 @@ const ROUTES = [
         const b = body("list_mentions");
         const second = url.searchParams.get("cursor") === "c2";
         const row = b.mentions[0];
-        b.mentions = (second ? ["men_3"] : ["men_1", "men_2"]).map((id) => ({ ...JSON.parse(JSON.stringify(row)), id }));
+        b.mentions = (second ? ["men_3"] : ["men_1", "men_2"]).map((id) => {
+            const m = { ...JSON.parse(JSON.stringify(row)), id };
+            if (url.searchParams.get("details") === "full" && id === "men_1") {
+                m.recommendations = { items: [{ id: "com_1", class: "sponsored", verbatim_quote: "Sponsored read", promo_code: null, offer: null, confidence: 0.99, start_seconds: 10, end_seconds: 40 }] };
+            }
+            return m;
+        });
         b.has_more = !second;
         b.next_cursor = second ? null : "c2";
         b.window = { after: url.searchParams.get("after"), before: url.searchParams.get("before") };

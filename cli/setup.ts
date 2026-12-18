@@ -529,7 +529,15 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
     const codexHome = env.CODEX_HOME || join(home, ".codex");
     const grokHome = env.GROK_HOME || join(home, ".grok");
     const hermesHome = env.HERMES_HOME || join(home, ".hermes");
-    const geminiHome = env.GEMINI_HOME || join(home, ".gemini");
+    const rawGeminiHome = env.GEMINI_HOME;
+    const antigravityProviderHome = Boolean(
+        rawGeminiHome && (
+            /[\\/]\.t3[\\/]userdata[\\/]providers[\\/]antigravity(?:[\\/]|$)/.test(rawGeminiHome) ||
+            Boolean(env.ANTIGRAVITY_APP_DATA_DIR && env.ANTIGRAVITY_APP_DATA_DIR.startsWith(rawGeminiHome))
+        )
+    );
+    const geminiHome = env.GEMINI_CLI_HOME || (antigravityProviderHome ? join(home, ".gemini") : rawGeminiHome || join(home, ".gemini"));
+    const antigravityHome = rawGeminiHome || join(home, ".gemini");
     const claude = findBin("claude", env, [join(claudeDir, "local", "claude")]);
     const codex = findBin("codex", env);
     const canonical = join(env.AGENTS_HOME || join(home, ".agents"), "skills");
@@ -614,12 +622,12 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
                 binPresent("antigravity") ||
                 binPresent("agy") ||
                 pathPresent(join(home, ".antigravity")) ||
-                pathPresent(join(geminiHome, "antigravity")) ||
-                pathPresent(join(geminiHome, "config")) ||
-                pathPresent(join(geminiHome, "config", "mcp_config.json")) ||
+                pathPresent(join(antigravityHome, "antigravity")) ||
+                pathPresent(join(antigravityHome, "config")) ||
+                pathPresent(join(antigravityHome, "config", "mcp_config.json")) ||
                 appPresent("Antigravity"),
-            mcp: { kind: "json", path: join(geminiHome, "config", "mcp_config.json"), field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
-            skills: join(geminiHome, "config", "skills"),
+            mcp: { kind: "json", path: join(antigravityHome, "config", "mcp_config.json"), field: "mcpServers", entry: (auth) => ({ url: MCP_URL, ...(auth.kind === "key" ? { headers: bearer(auth.key) } : {}) }) },
+            skills: join(antigravityHome, "config", "skills"),
             signIn: "In Antigravity, open MCP Servers and authenticate arcmira.",
         },
         {

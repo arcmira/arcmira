@@ -374,3 +374,35 @@ test("feedback submits experience feedback with category, notes, metadata, and i
     assert.equal((await arcmira(["feedback", "Missing show", "--mcp-call-id", "not_valid"])).code, 2);
     assert.equal(fake.requests.length, before);
 });
+
+test("schema documents webhook HMAC-SHA256 signing, rotation, and X-Arcmira-Delivery-Id retry dedupe", async () => {
+    const wh = await arcmira(["schema", "webhooks"], {});
+    assert.equal(wh.code, 0, wh.stderr);
+    assert.match(wh.stdout, /whsec_/);
+    assert.match(wh.stdout, /sha256=<base64_hmac_sha256>/);
+    assert.match(wh.stdout, /X-Arcmira-Timestamp/);
+    assert.match(wh.stdout, /X-Arcmira-Signature-Previous/);
+    assert.match(wh.stdout, /X-Arcmira-Delivery-Id/);
+
+    const whJson = await arcmira(["schema", "webhooks", "--json"], {});
+    assert.equal(whJson.code, 0, whJson.stderr);
+    const parsed = JSON.parse(whJson.stdout).webhook_verification;
+    assert.equal(parsed.headers.delivery_id, "X-Arcmira-Delivery-Id");
+    assert.equal(parsed.headers.signature_previous, "X-Arcmira-Signature-Previous");
+    assert.equal(parsed.signed_payload, "{X-Arcmira-Timestamp}.{raw_request_body}");
+
+    const mon = await arcmira(["schema", "monitors", "create"], {});
+    assert.equal(mon.code, 0, mon.stderr);
+    assert.match(mon.stdout, /webhook verification & retry dedupe:/);
+    assert.match(mon.stdout, /X-Arcmira-Delivery-Id/);
+});
+
+test("search and mentions visibly badge sponsored passages with [SPONSORED]", async () => {
+    const s = await arcmira(["search", "sponsored_chunk"]);
+    assert.equal(s.code, 0, s.stderr);
+    assert.match(s.stdout, /\[SPONSORED\]/);
+
+    const m = await arcmira(["mentions", "ent_14", "--details", "full"]);
+    assert.equal(m.code, 0, m.stderr);
+    assert.match(m.stdout, /\[SPONSORED\]/);
+});

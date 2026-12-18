@@ -327,17 +327,47 @@ async function runApi({ positionals, values: v, baseUrl, apiKey }: Context): Pro
 
 const mask = (key: string) => (key.length < 16 ? "****" : `${/^[a-z]+_[a-z]+_/i.exec(key)?.[0] ?? ""}...${key.slice(-4)}`);
 
-function schemaFor(target: string | undefined): Operation[] {
+const WEBHOOK_VERIFICATION = {
+    secret_format: "whsec_<32 hex chars>",
+    key_derivation: "Strip leading 'whsec_' prefix if present; use the remaining UTF-8 string directly as the HMAC-SHA256 key (do not base64-decode).",
+    signed_payload: "{X-Arcmira-Timestamp}.{raw_request_body}",
+    signature_format: "sha256=<base64_hmac_sha256>",
+    headers: {
+        signature: "X-Arcmira-Signature",
+        signature_previous: "X-Arcmira-Signature-Previous",
+        timestamp: "X-Arcmira-Timestamp",
+        delivery_id: "X-Arcmira-Delivery-Id",
+        event: "X-Arcmira-Event",
+    },
+    replay_tolerance_seconds: 300,
+    rotation: "During secret rotation, X-Arcmira-Signature-Previous holds the HMAC computed with the previous secret over the same {timestamp}.{raw_body}; accept if either matches in constant time.",
+    dedupe: "Use X-Arcmira-Delivery-Id (dlv_...) as the idempotent retry deduplication key.",
+} as const;
+
+type SchemaResult = Operation[] | { webhook_verification: typeof WEBHOOK_VERIFICATION };
+
+function schemaFor(target: string | undefined): SchemaResult {
     const operations = loadOperations();
     if (!target) return operations;
+    if (target === "webhooks" || target === "webhook") return { webhook_verification: WEBHOOK_VERIFICATION };
     const byCommand = COMMANDS[ALIASES[target] ?? target]?.operations;
     const found = byCommand
         ? operations.filter((op) => byCommand.includes(op.operationId))
         : operations.filter((op) => op.operationId === target || op.path.split("/")[2] === target);
     if (found.length > 0) return found;
     if (RESERVED[target]) throw new UsageError(`${target} has no endpoint in the API yet; ${RESERVED[target]}`, "unknown_operation");
-    const names = [...Object.keys(COMMANDS).filter((k) => COMMANDS[k].operations), ...operations.map((op) => op.operationId)];
+    const names = [...Object.keys(COMMANDS).filter((k) => COMMANDS[k].operations), "webhooks", ...operations.map((op) => op.operationId)];
     throw new UsageError(`no command or operation named "${target}"; arcmira schema lists them all`, "unknown_operation", closest(target, names));
+}
+
+function printWebhookVerification() {
+    const w = WEBHOOK_VERIFICATION;
+    console.log("webhook verification & retry dedupe:");
+    console.log(`  headers      ${w.headers.signature}, ${w.headers.timestamp}, ${w.headers.delivery_id}, ${w.headers.event}`);
+    console.log(`  rotation     ${w.headers.signature_previous} (previous secret over the same {timestamp}.{raw_body})`);
+    console.log(`  secret       ${w.secret_format} -> strip 'whsec_' prefix; use remaining UTF-8 bytes directly (no base64 decode)`);
+    console.log(`  signature    ${w.signature_format} = HMAC-SHA256(key, "${w.signed_payload}")`);
+    console.log(`  replay/dedup verify ${w.headers.timestamp} within +- ${w.replay_tolerance_seconds}s; dedupe retries on ${w.headers.delivery_id}\n`);
 }
 
 function exampleCall(op: Operation): string {
@@ -346,10 +376,15 @@ function exampleCall(op: Operation): string {
     return `arcmira api ${op.method} ${path}${required.join("")}`;
 }
 
-function printSchema(ops: Operation[], { positionals }: Context) {
+function printSchema(result: SchemaResult, { positionals }: Context) {
+    if (!Array.isArray(result)) {
+        printWebhookVerification();
+        return;
+    }
+    const ops = result;
     if (positionals.length === 0) {
         for (const op of ops) console.log(`${op.method.padEnd(7)}${op.path.padEnd(48)}${op.operationId}`);
-        return note(`${ops.length} operations. Details: arcmira schema <command|operationId>`);
+        return note(`${ops.length} operations. Details: arcmira schema <command|operationId|webhooks>`);
     }
     for (const op of ops) {
         console.log(`${op.operationId}  ${op.method} ${op.path}\n  ${op.summary}`);
@@ -358,6 +393,9 @@ function printSchema(ops: Operation[], { positionals }: Context) {
             console.log(`  ${f.in.padEnd(6)} ${f.name.padEnd(22)} ${f.type}${f.required ? ", required" : ""}${values}${f.description ? `  ${f.description}` : ""}`);
         }
         console.log(`  call: ${exampleCall(op)}\n`);
+    }
+    if (ops.some((op) => op.operationId === "create_monitor" || op.operationId === "update_monitor")) {
+        printWebhookVerification();
     }
 }
 
@@ -477,7 +515,9 @@ type SetupAgentSummary = {
 
 type SetupResult = {
     dry_run: boolean;
+    non_interactive_dry_run?: boolean;
     auth: Auth["kind"];
+    mcp_wired: boolean;
     canonical?: string;
     skill_count?: number;
     skills_rev?: string;
@@ -597,7 +637,8 @@ async function signInInteractively(baseUrl: string, why: string): Promise<string
 async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupResult> {
     const { MARKETPLACE, abbrevHome, apply, describe, hosts, installCanonicalSkillsDetailed, normalizeAgentId, plan, readCanonicalSkills, readSkillLock, recordPluginSkillLock, redact, selectAgentsInteractive, SetupCancelledError, writeRecord } = loadSetup();
     const bundledSkills = getSkills();
-    const dryRun = Boolean(v["dry-run"]);
+    const nonInteractiveDefaultDryRun = !interactive() && !v["dry-run"] && !v.yes && !v.json;
+    const dryRun = Boolean(v["dry-run"]) || nonInteractiveDefaultDryRun;
     const only = [...new Set([...many(v.only), ...many(v.agent)].map((id) => normalizeAgentId(id as AgentId)))];
     const excluded = new Set(many(v["exclude-agent"]).map((id) => normalizeAgentId(id as AgentId)));
     const all = hosts();
@@ -815,7 +856,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         if (uiSignInHosts.length === 1) {
             next.push(uiSignInHosts[0].signIn);
         } else if (uiSignInHosts.length > 1) {
-            next.push(`Open settings and connect arcmira: ${uiSignInHosts.map((h) => h.name).join(", ")}.`);
+            next.push(`Reload app if needed, then open settings and connect arcmira: ${uiSignInHosts.map((h) => h.name).join(", ")}.`);
         }
     } else if (auth.kind === "key" && connected.has("codex")) {
         next.push("Codex: export ARCMIRA_API_KEY in the shell that starts Codex; it reads the key from there.");
@@ -823,7 +864,9 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     process.exitCode = failed > 0 ? 1 : 0;
     return {
         dry_run: dryRun,
+        ...(nonInteractiveDefaultDryRun ? { non_interactive_dry_run: true } : {}),
         auth: auth.kind,
+        mcp_wired: connected.size > 0,
         canonical: skillReport ? abbrevHome(skillReport.canonical, home) : undefined,
         skill_count: skillReport?.skillCount,
         ...(lockMeta.manifestRev ? { skills_rev: lockMeta.manifestRev } : {}),
@@ -879,7 +922,7 @@ const COMMANDS: Record<string, Command> = {
         },
         run: ({ client, positionals, values: v }) =>
             client.transcripts.search({
-                q: positionals.join(" "),
+                q: positionals.join(" ").trim(),
                 channel_ids: many(v.channel).join(",") || undefined,
                 entity_ids: many(v.entity).join(",") || undefined,
                 about: many(v.about).join(",") || undefined,
@@ -892,8 +935,11 @@ const COMMANDS: Record<string, Command> = {
             }),
         print: (r: Arcmira.TranscriptSearchResponse, { values: v }) => {
             if (r.chunks.length === 0) console.log("No hits in the index.");
+            const kindOnlySponsored = many(v.kind).length === 1 && many(v.kind)[0] === "sponsored";
             for (const c of r.chunks) {
-                console.log(`${c.score.toFixed(3)}  ${c.channel_name ?? c.channel_id ?? "-"}  ${day(c.published_at)}  ${c.watch_url}`);
+                const isSponsored = (c as { sponsored?: boolean }).sponsored === true || kindOnlySponsored;
+                const tag = isSponsored ? "[SPONSORED]  " : "";
+                console.log(`${c.score.toFixed(3)}  ${tag}${c.channel_name ?? c.channel_id ?? "-"}  ${day(c.published_at)}  ${c.watch_url}`);
                 console.log(`  ${c.text}`);
             }
             if (windowCut(r.window, str(v.before))) note(`Results stop at media published before ${day(r.window.before)}, where your plan's window ends.`);
@@ -976,7 +1022,9 @@ const COMMANDS: Record<string, Command> = {
         print: (r: Arcmira.MentionListResponse, { values: v }) => {
             if (r.mentions.length === 0) console.log("No mentions in the index.");
             for (const m of r.mentions) {
-                console.log(`${day(m.media.published_at)}  ${seconds(m.start_seconds).padStart(7)}  ${m.media.source_channel?.name ?? m.media.channel_id ?? "-"}  ${m.media.title ?? m.media.video_id}`);
+                const isSponsored = m.recommendations?.items?.some((item) => item.class === "sponsored") ?? false;
+                const tag = isSponsored ? "[SPONSORED]  " : "";
+                console.log(`${day(m.media.published_at)}  ${seconds(m.start_seconds).padStart(7)}  ${tag}${m.media.source_channel?.name ?? m.media.channel_id ?? "-"}  ${m.media.title ?? m.media.video_id}`);
             }
             if (windowCut(r.window, str(v.before))) note(`Results stop at media published before ${day(r.window.before)}, where your plan's window ends.`);
             nextPage(r);
@@ -1428,7 +1476,7 @@ const COMMANDS: Record<string, Command> = {
     },
     setup: {
         section: "account",
-        summary: "Connect the Arcmira MCP server and skills to Claude Code, Codex, Antigravity, Gemini CLI, Grok Build (Cursor), T3 Code and other detected agents.",
+        summary: "Connect the Arcmira MCP server and skills to Claude Code, Codex, Antigravity, Gemini CLI, Grok Build (Cursor), T3 Code, or other coding agents you choose.",
         usage: "setup [--only <agent>] [--exclude-agent <agent>] [--auth oauth|key] [--copy] [--dry-run] [--yes]",
         examples: ["arcmira setup", "arcmira setup --dry-run", "arcmira setup --copy --yes", "arcmira setup --only claude-code --only grok-build-cursor --yes"],
         positionals: "none",
@@ -1452,7 +1500,11 @@ const COMMANDS: Record<string, Command> = {
             const c = ansi();
             if (r.dry_run) {
                 for (const line of r.lines) console.log(line);
-                return note("dry run: nothing changed. Apply: arcmira setup --yes");
+                return note(
+                    r.non_interactive_dry_run
+                        ? "non-interactive shell: nothing changed. Apply: arcmira setup --yes (or --only <agent> --yes)"
+                        : "dry run: nothing changed. Apply: arcmira setup --yes",
+                );
             }
             const maxCol = Math.min(process.stdout.columns || 96, 96);
             if (r.canonical && r.skill_count) {
@@ -1492,7 +1544,9 @@ const COMMANDS: Record<string, Command> = {
             console.log("");
             for (const wrapped of wrapLines(`Then ask your agent: "${r.first_prompt}"`, maxCol, "  ", "")) console.log(wrapped);
             console.log(c.dim("Undo anytime: arcmira skills remove"));
-            if (!r.cli_key) note("The arcmira command line has no key yet: arcmira login you@example.com");
+            if (!r.cli_key && !(r.auth === "oauth" && r.mcp_wired)) {
+                note("The arcmira command line has no key yet: arcmira login you@example.com");
+            }
         },
     },
     skills: {
@@ -1895,8 +1949,8 @@ const COMMANDS: Record<string, Command> = {
     schema: {
         section: "any",
         summary: "Method, path, parameters and body fields of a command or endpoint, from the OpenAPI bundled in this version.",
-        usage: "schema [command|operationId|path group]",
-        examples: ["arcmira schema", "arcmira schema sponsors", "arcmira schema trackers create", "arcmira schema monitors --json"],
+        usage: "schema [command|operationId|path group|webhooks]",
+        examples: ["arcmira schema", "arcmira schema sponsors", "arcmira schema webhooks", "arcmira schema monitors --json"],
         positionals: "any",
         needsKey: false,
         options: {},
