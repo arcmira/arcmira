@@ -41,23 +41,18 @@ npm i -g arcmira && arcmira setup
 ### Autoconfig agent install prompt
 
 ```text
-Connect Arcmira (YouTube & podcast transcript search) on this computer, then run 3 live demos from my workspace.
+Set up Arcmira for me (both the CLI and the MCP server), then show me the demos below.
 
-1. If arcmira_* tools or the arcmira CLI already work, skip to 3.
+1. Run `npm install -g arcmira@latest && arcmira setup --yes` right now (do not just print it).
+2. Walk me through the exact one-step OAuth sign-in / MCP auth step for this agent, and tell me in these exact words: "One step for you: approve Arcmira on the sign-in page. I'll take it from there." If I'm new to Arcmira, that page creates a free account. Never ask me to paste a key or password into chat.
 
-2. Terminal available: run `npm install -g arcmira@latest && arcmira setup --yes` as your first tool call now (installs the CLI, MCP server https://mcp.arcmira.com/mcp, and Arcmira skills in one step; do not just print it or run duplicate manual mcp add commands). No terminal: add https://mcp.arcmira.com/mcp as Arcmira, approve OAuth sign-in, and enable Arcmira in this chat. Host quirks if needed: https://arcmira.com/agent-setup/prompt.md (source: https://github.com/arcmira/mcp).
-
-Then tell me, in these words: "One step for you: approve Arcmira on the sign-in page. I'll take it from there." If I'm new to Arcmira, that page creates a free account.
-
-3. The moment the Arcmira tools appear, run this:
-
-Call arcmira_describe first. Read my work context (recent chats, notes, or workspace files) and show me 3 tailored Arcmira demos:
-1) live, verbatim timestamped quotes on my work with watch links;
-2) a proposed Slack, email, or webhook monitor, including into a persistent agent like Grok Bot (ask before creating);
+The moment Arcmira is connected and ready, inspect my workspace (notes, code, configs, or briefs) and show me 3 tailored Arcmira demos:
+1) live, verbatim timestamped quotes on my work with watch links (label any paid ad read explicitly; never pass off a sponsor read as organic sentiment);
+2) if ongoing tracking fits my work, a proposed Slack, email, webhook, or pull-feed monitor matching how I actually work (ask before creating; skip monitors for one-off or clip-only tasks);
 3) one clever wildcard workflow for me or my team.
 Run a quick analytic when useful. If context is missing, ask two quick questions. Use short bullets, lead with value, and skip jargon or upfront plan caveats.
 
-If sign-in fails, give me the one next step and keep my question. Never ask me to paste a key or password into chat.
+If sign-in fails, give me the one next step and keep my request ready.
 ```
 
 ## Ask the spoken web
