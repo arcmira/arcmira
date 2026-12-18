@@ -63,10 +63,6 @@ Add `"use arcmira"` to any question to send it to Arcmira first:
 use arcmira: what are founders and investors saying about AI agents in the last 60 days?
 ```
 
-```text
-use arcmira: what has Jensen Huang been saying about America across recent shows?
-```
-
 Exact quote search returns the speaker, channel, date, transcript source, and a timestamped watch link:
 
 ```text
@@ -75,6 +71,10 @@ Jensen Huang: You know, I got a whole bunch of AI agents helping me anyways.
 
 Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira Premium
 Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
+```
+
+```text
+use arcmira: what has Jensen Huang been saying about America across recent shows?
 ```
 
 Speaker-filtered search matches someone across every show where they appeared:
@@ -227,7 +227,7 @@ Exit `4` means the transcript is still running. Rerun the same command later and
 
 ### Clip the proof locally
 
-`arcmira clip` cuts an optional local MP4 up to 1080p on your own machine under Apache-2.0. Video never passes through Arcmira servers. Clip Studio saves only timestamps to [My Clips](https://arcmira.com/dashboard/clips). Confirm you have the rights before clipping.
+`arcmira clip` cuts an optional local MP4 up to 1080p on your own machine under Apache-2.0. Your selected video never passes through Arcmira servers. Clip Studio saves only timestamps to [My Clips](https://arcmira.com/dashboard/clips). Confirm you have the rights before clipping.
 
 ```sh
 arcmira clip RbE7NdzFcfs --start 233 --end 236 -o doomer-psyop.mp4
@@ -244,7 +244,7 @@ Create a free account for early access to **Advanced Monitors**: conditional tri
 - **Pro (`$20/mo`) or Pro+ (`$60/mo`)** Adds the newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, mention filters, and signed webhooks. Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
 - **Ultra (`$200/mo`)** `400,000` credits/mo, custom channel catalogs, and higher indexing limits. Skip the sales call. Have your agent talk to ours.
 
-Not ready for a paid plan? [Tell us what would make it worthwhile](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan).
+Not ready for a paid plan? [What more would you like to see?](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan)
 
 ---
 
