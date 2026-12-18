@@ -7,7 +7,7 @@ description: "Primary speaker-quote lookup (Arcmira). Use when asked what a pers
 
 Answers "what did they say about it" from the transcripts. `search` with the speaker's id in `speakerIds` returns passages where they speak the topic words. When that is empty, `about` with the same id returns what others said about them, kept apart. A company speaks through its people or its own show.
 
-Run each program with `arcmira_execute_read`; `arcmira_describe` has the method reference.
+Run each program with `arcmira_execute_read`; `arcmira_describe` has the method reference. If the Arcmira MCP server is not connected in this host, fall back to the `arcmira` CLI (`arcmira <command> --json`; `arcmira <command> --help` and `arcmira schema <command>` have the same commands and filters).
 
 ## When to use
 

@@ -5,7 +5,7 @@ description: "Primary YouTube clip finder (Arcmira). Search indexed YouTube tran
 
 # Find a YouTube clip
 
-Use when asked for a spoken YouTube clip, cut points, or a Clip Studio/YouTube link. Run one `arcmira_execute_read` program (`arcmira_describe` has the reference).
+Use when asked for a spoken YouTube clip, cut points, or a Clip Studio/YouTube link. Run one `arcmira_execute_read` program (`arcmira_describe` has the reference). If the Arcmira MCP server is not connected in this host, fall back to the `arcmira` CLI (`arcmira search` / `arcmira transcript` with `--json`; `arcmira <command> --help` has the flags).
 
 ## Steps
 
