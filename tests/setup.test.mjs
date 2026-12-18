@@ -142,6 +142,19 @@ test("setup --only limits the run to the named agents", async () => {
     assert.ok(existsSync(join(m.home, ".cursor", "mcp.json")));
 });
 
+test("setup --mcp-only wires MCP without touching the skills store in scripted mode", async () => {
+    const m = machine();
+    const r = await arcmira(["setup", "--mcp-only", "--yes", "--only", "cursor"], m.env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(existsSync(join(m.home, ".cursor", "mcp.json")));
+    assert.equal(existsSync(join(m.home, ".agents", "skills")), false);
+    const json = await arcmira(["setup", "--mcp-only", "--yes", "--only", "cursor", "--json"], m.env);
+    assert.equal(json.code, 0, json.stderr);
+    const result = JSON.parse(json.stdout);
+    assert.equal(result.mcp_wired, true);
+    assert.equal(result.canonical, undefined);
+});
+
 test("setup --auth key sends the saved key as a header and never prints it", async () => {
     const m = machine();
     const key = "arc_sk_live_0123456789abcdefWXYZ";
@@ -161,13 +174,24 @@ test("setup --auth key without a key names arcmira login", async () => {
     assert.match(r.stderr, /arcmira login/);
 });
 
-test("setup hands an unparseable config to the user instead of overwriting it", async () => {
+test("setup reads JSONC config comments and trailing commas while wiring MCP", async () => {
     const m = machine();
-    writeFileSync(m.vscode, '{\n  // my servers\n  "servers": {}\n}\n');
+    writeFileSync(m.vscode, '{\n  // my servers\n  "servers": {\n    "other": { "url": "https://example.com" }, // trailing comma before comment\n  },\n}\n');
+    const r = await arcmira(["setup", "--yes", "--only", "vscode"], m.env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /VS Code +MCP/);
+    const written = readJson(m.vscode);
+    assert.deepEqual(written.servers.other, { url: "https://example.com" });
+    assert.deepEqual(written.servers.arcmira, { type: "http", url: MCP_URL });
+});
+
+test("setup hands a truly unparseable config to the user instead of overwriting it", async () => {
+    const m = machine();
+    writeFileSync(m.vscode, '{\n  "servers": broken\n}\n');
     const r = await arcmira(["setup", "--yes", "--only", "vscode"], m.env);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /VS Code +MCP by hand[\s\S]*not plain JSON/);
-    assert.match(readFileSync(m.vscode, "utf8"), /my servers/);
+    assert.match(readFileSync(m.vscode, "utf8"), /broken/);
 });
 
 test("setup with no agent found says how to pick one", async () => {

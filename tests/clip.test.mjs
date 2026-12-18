@@ -468,10 +468,10 @@ test("selectAgentsInteractive sorts hosts in canonical priority order with upfro
             "droid",
         ]);
         assert.match(rendered, /Detected 9 local agents · Global \+ Canonical Symlink/);
-        assert.match(rendered, /Claude Code +plugin \(OAuth\)/);
+        assert.match(rendered, /Claude Code +~\/\.claude\/skills/);
         assert.match(rendered, /Codex +~\/\.agents\/skills/);
         assert.match(rendered, /Antigravity +~\/\.gemini\/config\/skills/);
-        assert.match(rendered, /T3 Code +~\/\.t3\/userdata\/settings\.json/);
+        assert.match(rendered, /T3 Code +~\/\.agents\/skills/);
         assert.match(rendered, /Droid +~\/\.agents\/skills/);
         assert.ok(rendered.indexOf("Antigravity") < rendered.indexOf("Droid"), "Droid must never hoist above Antigravity");
         assert.ok(rendered.indexOf("Hermes Agent") < rendered.indexOf("T3 Code"), "Hermes Agent comes before T3 Code");

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough, Writable } from "node:stream";
 
-const { selectAgentsInteractive, SetupCancelledError } = await import(new URL("../dist/cli/setup.js", import.meta.url).href);
+const { selectAgentsInteractive, selectMcpAgentsInteractive, promptInstallMcpInteractive, stripJsonCommentsAndTrailingCommas, SetupCancelledError } = await import(new URL("../dist/cli/setup.js", import.meta.url).href);
 
 function hosts() {
     return ["claude-code", "codex", "gemini"].map((id) => ({ id, name: id, present: true, skills: "/tmp/skills", mcp: { kind: "manual", steps: [] }, signIn: "" }));
@@ -68,4 +68,75 @@ test("raw selector with activeId pins active ADE first in green, grays others, E
         if (prevNoColor === undefined) delete process.env.NO_COLOR; else process.env.NO_COLOR = prevNoColor;
         if (prevForce === undefined) delete process.env.FORCE_COLOR; else process.env.FORCE_COLOR = prevForce;
     }
+});
+
+function mcpHosts() {
+    return [
+        { id: "gemini", name: "Gemini", present: true, skills: "/tmp/gemini", mcp: { kind: "json", path: "/tmp/.gemini/settings.json", field: "mcpServers", entry: () => ({}) }, signIn: "" },
+        { id: "codex", name: "Codex", present: true, skills: "/tmp/codex", mcp: { kind: "cli", bin: "codex", has: [], add: () => [] }, signIn: "" },
+        { id: "claude-code", name: "Claude Code", present: true, skills: "/tmp/claude", plugin: { knownMarketplaces: "", installedPlugins: "", settings: "" }, mcp: { kind: "cli", bin: "claude", has: [], add: () => [] }, signIn: "" },
+    ];
+}
+
+test("MCP picker pins active host and starts with only it selected", async () => {
+    const input = new PassThrough(); input.setRawMode = () => input;
+    const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const promise = selectMcpAgentsInteractive(mcpHosts(), input, output, { activeId: "gemini" });
+    input.write("\r");
+    assert.deepEqual((await promise).map((host) => host.id), ["gemini"]);
+});
+
+test("MCP picker starts empty without active host, Enter skips cleanly, and a toggles all", async () => {
+    let renderedEmpty = "";
+    const inEmpty = new PassThrough(); inEmpty.setRawMode = () => inEmpty;
+    const outEmpty = new Writable({ write(chunk, _encoding, callback) { renderedEmpty += chunk.toString("utf8"); callback(); } });
+    const pEmpty = selectMcpAgentsInteractive(mcpHosts(), inEmpty, outEmpty);
+    inEmpty.write("\u001b[C"); // Right arrow must not cancel or toggle
+    inEmpty.write("\u001b[5~"); // PageUp must not cancel
+    inEmpty.write("\r");
+    assert.deepEqual(await pEmpty, []);
+    assert.match(renderedEmpty, /Enter\/Esc skips MCP/);
+
+    const input = new PassThrough(); input.setRawMode = () => input;
+    const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const promise = selectMcpAgentsInteractive(mcpHosts(), input, output);
+    input.write("a"); input.write("\r");
+    assert.deepEqual((await promise).map((host) => host.id), ["claude-code", "codex", "gemini"]);
+});
+
+test("MCP Yes/No prompt treats n, q, and Escape as a clean skip, ignores Left/Right arrows, and renders banner", async () => {
+    for (const key of ["n", "q", "\u001b"]) {
+        const input = new PassThrough(); input.setRawMode = () => input;
+        const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+        const promise = promptInstallMcpInteractive(input, output);
+        input.write(key);
+        assert.deepEqual(await promise, { install: false });
+    }
+    let rendered = "";
+    const input = new PassThrough(); input.setRawMode = () => input;
+    const output = new Writable({ write(chunk, _encoding, callback) { rendered += chunk.toString("utf8"); callback(); } });
+    const promise = promptInstallMcpInteractive(input, output, { banner: "✓ Skills installed (12 skills -> ~/.agents/skills + Gemini)" });
+    input.write("\u001b[D"); // Left arrow must not cancel
+    input.write("\u001b[C"); // Right arrow must not cancel
+    input.write("\r"); // Confirm default Yes
+    assert.deepEqual(await promise, { install: true });
+    assert.match(rendered, /✓ Skills installed \(12 skills -> ~\/\.agents\/skills \+ Gemini\)/);
+});
+
+test("JSONC stripping preserves URLs/escaped quotes, removes comments after trailing commas, and rejects unclosed blocks", () => {
+    const parsed = JSON.parse(stripJsonCommentsAndTrailingCommas(`{
+      // comment
+      "url": "https://mcp.arcmira.com/mcp",
+      "quote": "say \\"hi // not a comment\\"",
+      /* block */ "servers": [
+        1, // trailing comment after comma
+        2, /* block after comma */
+      ], // comment after object field comma
+    }`));
+    assert.deepEqual(parsed, {
+        url: "https://mcp.arcmira.com/mcp",
+        quote: 'say "hi // not a comment"',
+        servers: [1, 2],
+    });
+    assert.throws(() => JSON.parse(stripJsonCommentsAndTrailingCommas(`{ "ok": true } /* unclosed`)));
 });

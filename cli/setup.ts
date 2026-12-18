@@ -469,7 +469,197 @@ export function detectActiveAde(env: NodeJS.ProcessEnv = process.env): AgentId |
 
 export type SelectAgentsOptions = {
     activeId?: AgentId;
+    banner?: string;
 };
+
+export type McpPromptOptions = {
+    banner?: string;
+};
+
+export type McpPromptResult = { install: boolean };
+
+type InteractiveColors = { bold: (s: string) => string; dim: (s: string) => string; cyan: (s: string) => string; green: (s: string) => string };
+
+function interactiveColors(output: TtyOutput): InteractiveColors {
+    const useColor = !process.env.NO_COLOR && Boolean(output.isTTY || process.env.FORCE_COLOR);
+    return {
+        bold: (s) => useColor ? `\x1b[1m${s}\x1b[0m` : s,
+        dim: (s) => useColor ? `\x1b[2m${s}\x1b[0m` : s,
+        cyan: (s) => useColor ? `\x1b[36m${s}\x1b[0m` : s,
+        green: (s) => useColor ? `\x1b[32m${s}\x1b[0m` : s,
+    };
+}
+
+/** Consume one key or complete ANSI CSI/SS3 sequence from a raw stdin buffer without mistaking arrow keys for Escape. */
+function takeKeyEvent(pending: string): { key: string; rest: string } | "wait" {
+    if (pending[0] !== "\u001b") return { key: pending[0], rest: pending.slice(1) };
+    if (pending.length === 1) return { key: "\u001b", rest: "" };
+    if (pending[1] === "[") {
+        // CSI sequence: ESC [ <parameter bytes 0x30-0x3f>* <intermediate 0x20-0x2f>* <final 0x40-0x7e>
+        let i = 2;
+        while (i < pending.length && pending.charCodeAt(i) >= 0x20 && pending.charCodeAt(i) <= 0x3f) i++;
+        if (i >= pending.length) return "wait";
+        return { key: pending.slice(0, i + 1), rest: pending.slice(i + 1) };
+    }
+    if (pending[1] === "O") {
+        if (pending.length < 3) return "wait";
+        return { key: pending.slice(0, 3), rest: pending.slice(3) };
+    }
+    return { key: "\u001b", rest: pending.slice(1) };
+}
+
+/** Compact Yes/No prompt used after skills are installed. No is a successful finish. */
+export async function promptInstallMcpInteractive(
+    input: TtyInput = process.stdin,
+    output: TtyOutput = process.stderr,
+    options: McpPromptOptions = {},
+): Promise<McpPromptResult> {
+    const c = interactiveColors(output);
+    let cursor = 0;
+    let pending = "";
+    let settled = false;
+    let resolvePromise: ((result: McpPromptResult) => void) | undefined;
+    const choices = [
+        ["Yes", "Choose which installed agents get MCP"],
+        ["No", "Finish with CLI + skills only"],
+    ] as const;
+    const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        input.removeListener("data", onData);
+        process.removeListener("SIGINT", onSignal);
+        process.removeListener("SIGTERM", onSignal);
+        try { input.setRawMode?.(false); } catch {}
+        try { input.pause(); } catch {}
+        output.write("\x1b[?25h\n");
+    };
+    const finish = (install: boolean) => { cleanup(); resolvePromise?.({ install }); };
+    const render = () => {
+        const lines = [
+            ...(options.banner ? [c.green(options.banner), ""] : []),
+            c.bold("Install the Arcmira MCP server?") + " " + c.dim(`(optional · connects ${MCP_URL})`),
+            c.dim("↑/↓ or j/k to move · Enter to confirm · y yes · n no"),
+            "",
+            ...choices.map(([label, hint], index) => `${index === cursor ? c.cyan("❯") : " "} ${index === cursor ? c.green(c.bold(label)) : c.dim(label)}  ${c.dim("- " + hint)}`),
+        ];
+        output.write("\x1b[2J\x1b[H" + lines.join("\n") + "\n");
+    };
+    const onSignal = () => finish(false);
+    const handle = (key: string) => {
+        if (key === "y" || key === "Y") return finish(true);
+        if (key === "n" || key === "N" || key === "q" || key === "Q" || key === "\u001b" || key === "\u0003") return finish(false);
+        if (key === "\r" || key === "\n") return finish(cursor === 0);
+        if (key === "\u001b[A" || key === "\u001bOA" || key === "k") { cursor = (cursor + 1) % 2; render(); }
+        else if (key === "\u001b[B" || key === "\u001bOB" || key === "j") { cursor = (cursor + 1) % 2; render(); }
+    };
+    const onData = (chunk: Buffer | string) => {
+        pending += Buffer.from(chunk).toString("utf8");
+        while (pending.length > 0 && !settled) {
+            const event = takeKeyEvent(pending);
+            if (event === "wait") return;
+            pending = event.rest;
+            handle(event.key);
+        }
+    };
+    const promise = new Promise<McpPromptResult>((resolve) => { resolvePromise = resolve; });
+    input.setRawMode?.(true); input.resume(); input.on("data", onData);
+    process.once("SIGINT", onSignal); process.once("SIGTERM", onSignal);
+    output.write("\x1b[?25l"); render();
+    return promise;
+}
+
+/** Select only installed MCP-capable hosts. Active ADE is the sole default selection (0 selected when no active ADE). */
+export async function selectMcpAgentsInteractive(
+    detected: Host[],
+    input: TtyInput = process.stdin,
+    output: TtyOutput = process.stderr,
+    options: SelectAgentsOptions = {},
+): Promise<Host[]> {
+    const activeId = options.activeId && detected.some((h) => h.id === options.activeId) ? options.activeId : undefined;
+    const visible = [...detected].sort((a, b) => {
+        if (activeId && a.id !== b.id) {
+            if (a.id === activeId) return -1;
+            if (b.id === activeId) return 1;
+        }
+        return compareAgentPriority(a.id, b.id);
+    });
+    if (visible.length === 0) return [];
+    const c = interactiveColors(output);
+    const home = process.env.HOME || process.env.USERPROFILE || homedir();
+    const targetHint = (host: Host): string => {
+        if (host.plugin) return "plugin (OAuth)";
+        if (host.mcp.kind === "json") return abbrevHome(host.mcp.path, home);
+        if (host.mcp.kind === "toml") return abbrevHome(host.mcp.path, home);
+        if (host.mcp.kind === "yaml") return abbrevHome(host.mcp.path, home);
+        if (host.mcp.kind === "cli") return host.id === "codex" ? "~/.codex/config.toml" : `${host.mcp.bin} config`;
+        return "manual";
+    };
+    const selected = new Set<AgentId>(activeId ? [activeId] : []);
+    const nameWidth = Math.min(30, Math.max(12, ...visible.map((h) => (h.id === activeId ? `${h.name} (active)` : h.name).length)) + 2);
+    let cursor = 0;
+    let pending = "";
+    let settled = false;
+    let resolvePromise: ((hosts: Host[]) => void) | undefined;
+    const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        input.removeListener("data", onData);
+        process.removeListener("SIGINT", onSignal);
+        process.removeListener("SIGTERM", onSignal);
+        try { input.setRawMode?.(false); } catch {}
+        try { input.pause(); } catch {}
+        output.write("\x1b[?25h\n");
+    };
+    const finish = (hosts: Host[]) => { cleanup(); resolvePromise?.(hosts); };
+    const render = () => {
+        const header = activeId
+            ? `${c.bold("Choose MCP agents")}  ${c.green(`Active: ${visible[0].name}`)} ${c.dim(`· ${visible.length} installed · ${MCP_URL}`)}`
+            : `${c.bold("Choose MCP agents")}  ${c.dim(`${visible.length} installed · ${MCP_URL}`)}`;
+        const controls = selected.size > 0
+            ? c.dim(`Enter installs ${selected.size} selected · Space toggles · ↑/↓ move · a toggles all · Esc/q skips MCP`)
+            : c.dim("Space toggles · a selects all · ↑/↓ move · Enter/Esc skips MCP");
+        const lines = [
+            ...(options.banner ? [c.green(options.banner), ""] : []),
+            header,
+            controls,
+            "",
+            ...visible.map((host, index) => {
+                const focused = index === cursor;
+                const checked = selected.has(host.id);
+                const active = host.id === activeId;
+                const label = (active ? `${host.name} (active)` : host.name).padEnd(nameWidth);
+                const styledLabel = checked
+                    ? (active ? c.green(c.bold(label)) : activeId ? c.green(label) : label)
+                    : c.dim(label);
+                return `${focused ? c.cyan("❯") : " "} ${checked ? c.green("●") : c.dim("○")} ${styledLabel}${c.dim(targetHint(host))}`;
+            }),
+        ];
+        output.write("\x1b[2J\x1b[H" + lines.join("\n") + "\n");
+    };
+    const onSignal = () => finish([]);
+    const handle = (key: string) => {
+        if (key === "\u0003" || key === "\u001b" || key === "q" || key === "Q") return finish([]);
+        if (key === "\r" || key === "\n") return finish(visible.filter((h) => selected.has(h.id)));
+        if (key === " ") { const id = visible[cursor].id; selected.has(id) ? selected.delete(id) : selected.add(id); render(); return; }
+        if (key === "a" || key === "A") { const all = selected.size !== visible.length; selected.clear(); if (all) visible.forEach((h) => selected.add(h.id)); render(); return; }
+        if (key === "\u001b[A" || key === "\u001bOA" || key === "k") { cursor = (cursor + visible.length - 1) % visible.length; render(); return; }
+        if (key === "\u001b[B" || key === "\u001bOB" || key === "j") { cursor = (cursor + 1) % visible.length; render(); }
+    };
+    const onData = (chunk: Buffer | string) => {
+        pending += Buffer.from(chunk).toString("utf8");
+        while (pending.length > 0 && !settled) {
+            const event = takeKeyEvent(pending);
+            if (event === "wait") return;
+            pending = event.rest;
+            handle(event.key);
+        }
+    };
+    const promise = new Promise<Host[]>((resolve) => { resolvePromise = resolve; });
+    input.setRawMode?.(true); input.resume(); input.on("data", onData);
+    process.once("SIGINT", onSignal); process.once("SIGTERM", onSignal);
+    output.write("\x1b[?25l"); render();
+    return promise;
+}
 
 /**
  * One-screen raw-mode selector. When `activeId` matches a detected host, it pins that active ADE
@@ -516,12 +706,7 @@ export async function selectAgentsInteractive(
         try { input.pause(); } catch {}
         output.write("\x1b[?25h\n");
     };
-    const targetHint = (host: Host): string => {
-        if (host.plugin) return "plugin (OAuth)";
-        if (host.id === "t3-code" && host.mcp.kind === "json") return abbrevHome(host.mcp.path, home);
-        if (typeof host.skills === "string") return abbrevHome(host.skills, home);
-        return "manual";
-    };
+    const targetHint = (host: Host): string => typeof host.skills === "string" ? abbrevHome(host.skills, home) : "manual";
     const formatRow = (host: Host, index: number) => {
         const focused = index === cursor;
         const checked = selected.has(host.id);
@@ -1077,12 +1262,73 @@ export function hosts(env: NodeJS.ProcessEnv = process.env): Host[] {
     return known.sort((a, b) => compareAgentPriority(a.id, b.id));
 }
 
-/** JSON with comments is valid in some of these files (VS Code's mcp.json); we read strict JSON and hand anything else to the user. */
-function readJson(path: string): Record<string, unknown> | "absent" | "unreadable" {
+/** Remove JSONC comments and trailing commas without touching string contents or URLs. */
+export function stripJsonCommentsAndTrailingCommas(text: string): string {
+    // Pass 1: strip // and /* */ comments outside double-quoted strings.
+    let noComments = "";
+    let quote = false;
+    let escaped = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (quote) {
+            noComments += ch;
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') quote = false;
+            continue;
+        }
+        if (ch === '"') { quote = true; noComments += ch; continue; }
+        if (ch === "/" && next === "/") {
+            i += 2;
+            while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
+            if (i < text.length) noComments += text[i];
+            continue;
+        }
+        if (ch === "/" && next === "*") {
+            const start = i;
+            i += 2;
+            let closed = false;
+            while (i < text.length) {
+                if (text[i] === "*" && text[i + 1] === "/") { closed = true; i++; break; }
+                if (text[i] === "\n" || text[i] === "\r") noComments += text[i];
+                i++;
+            }
+            if (!closed) return text.slice(start); // leave invalid unclosed block comment for JSON.parse to reject
+            continue;
+        }
+        noComments += ch;
+    }
+    // Pass 2: strip trailing commas before } or ] (now safe even when a comment followed the comma).
+    let out = "";
+    quote = false;
+    escaped = false;
+    for (let i = 0; i < noComments.length; i++) {
+        const ch = noComments[i];
+        if (quote) {
+            out += ch;
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') quote = false;
+            continue;
+        }
+        if (ch === '"') { quote = true; out += ch; continue; }
+        if (ch === ",") {
+            let look = i + 1;
+            while (/\s/.test(noComments[look] ?? "")) look++;
+            if (noComments[look] === "}" || noComments[look] === "]") continue;
+        }
+        out += ch;
+    }
+    return out;
+}
+
+/** JSON with comments is valid in some of these files (VS Code's mcp.json). */
+export function readJson(path: string): Record<string, unknown> | "absent" | "unreadable" {
     if (!existsSync(path)) return "absent";
     try {
         const text = readFileSync(path, "utf8");
-        const value = text.trim() === "" ? {} : JSON.parse(text);
+        const value = text.trim() === "" ? {} : JSON.parse(stripJsonCommentsAndTrailingCommas(text));
         return value && typeof value === "object" && !Array.isArray(value) ? value : "unreadable";
     } catch {
         return "unreadable";

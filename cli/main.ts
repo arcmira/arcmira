@@ -530,6 +530,7 @@ type SetupResult = {
     first_prompt: string;
     cli_key: boolean;
     failed: number;
+    mcp_skipped?: boolean;
 };
 
 function wrapLines(text: string, maxWidth: number, indent = "  ", firstIndent = indent): string[] {
@@ -636,7 +637,7 @@ async function signInInteractively(baseUrl: string, why: string): Promise<string
 }
 
 async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupResult> {
-    const { MARKETPLACE, abbrevHome, apply, describe, detectActiveAde, hosts, installCanonicalSkillsDetailed, normalizeAgentId, plan, readCanonicalSkills, readSkillLock, recordPluginSkillLock, redact, selectAgentsInteractive, SetupCancelledError, writeRecord } = loadSetup();
+    const { MARKETPLACE, abbrevHome, apply, describe, detectActiveAde, hosts, installCanonicalSkillsDetailed, normalizeAgentId, plan, readCanonicalSkills, readSkillLock, recordPluginSkillLock, redact, selectAgentsInteractive, selectMcpAgentsInteractive, promptInstallMcpInteractive, SetupCancelledError, writeRecord } = loadSetup();
     const bundledSkills = getSkills();
     const dryRun = Boolean(v["dry-run"]);
     const only = [...new Set([...many(v.only), ...many(v.agent)].map((id) => normalizeAgentId(id as AgentId)))];
@@ -656,24 +657,20 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         ];
     }
     let pickedInteractively = false;
-    if (interactive() && !v.yes && !v.json && !dryRun && only.length === 0) {
+    const mcpOnly = Boolean(v["mcp-only"]);
+    const skipSkills = mcpOnly || Boolean(v["no-skills"]);
+    const interactiveTwoStep = !skipSkills && interactive() && !v.yes && !v.json && !dryRun && only.length === 0;
+    const detectedCandidates = detected.filter((h) => !excluded.has(h.id));
+    if (interactiveTwoStep) {
         selected = await selectAgentsInteractive(selected, process.stdin, process.stderr, { activeId });
         if (selected.length === 0) throw new SetupCancelledError();
         pickedInteractively = true;
     }
     const selectedIds = new Set(selected.map((h) => h.id));
-    const skippedUniversalHosts = only.length === 0
+    const skippedUniversalHosts = only.length === 0 && !skipSkills
         ? detected.filter((h) => !h.plugin && h.universal && !selectedIds.has(h.id))
         : [];
-    let key = apiKey;
     const canAsk = interactive() && !v.yes && !dryRun;
-    // True single-Enter on default OAuth interactive picker; only prompt for an email/key if --auth key needs one.
-    if (!key && canAsk && (!pickedInteractively || v.auth === "key")) {
-        key = await signInInteractively(baseUrl, v.auth === "key" ? "--auth key needs an Arcmira key." : "The arcmira command line needs a key; agents sign in on their own.");
-    }
-    if (v.auth === "key" && !key) throw new UsageError("--auth key needs a key: arcmira login you@example.com, or set ARCMIRA_API_KEY", "missing_key", "arcmira login you@example.com");
-    const auth: Auth = v.auth === "key" ? { kind: "key", key: key! } : { kind: "oauth" };
-
     const home = process.env.HOME || process.env.USERPROFILE || homedir();
     const existingLock = readSkillLock(home, process.env);
     const { detectSkillsSurface, fetchSkillsManifest } = loadSkillsSync();
@@ -681,7 +678,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     let skills = bundledSkills;
     let skillsSource: "manifest" | "bundled" = "bundled";
     let lockMeta: { manifestRev?: string; manifestEtag?: string; surface?: string } = { surface };
-    if (!v.offline && !dryRun && !v["no-skills"]) {
+    if (!skipSkills && !v.offline && !dryRun) {
         const fetched = await fetchSkillsManifest({
             baseUrl,
             surface,
@@ -709,6 +706,60 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
             }
         }
     }
+
+    // Interactive setup is deliberately two-stage. Install skills before asking about MCP so
+    // declining the optional connector never rolls back the selected agent skills.
+    let skillReport: ReturnType<typeof installCanonicalSkillsDetailed> | undefined;
+    const skillsSelected = skipSkills ? [] : [...selected];
+    let mcpSkipped = false;
+    if (interactiveTwoStep) {
+        const canonicalHosts = skillsSelected.filter((h) => typeof h.skills === "string");
+        let banner: string | undefined;
+        if (canonicalHosts.length > 0) {
+            skillReport = installCanonicalSkillsDetailed(
+                canonicalHosts,
+                skills,
+                process.env,
+                Boolean(v.copy),
+                false,
+                [],
+                skippedUniversalHosts.map((h) => h.id),
+                lockMeta,
+            );
+            const roots = [skillReport.canonical, ...skillReport.hosts.filter((h) => !h.universal).map((h) => h.dir)];
+            writeRecord(configDir(), VERSION, [...new Set(roots)], skills.map((s) => s.name));
+            const targetSummary = canonicalHosts.length === 1 ? canonicalHosts[0].name : `${canonicalHosts.length} agents`;
+            banner = `✓ Skills installed (${skillReport.skillCount} skills -> ${abbrevHome(skillReport.canonical, home)} + ${targetSummary})`;
+        }
+        const mcpCandidates = detectedCandidates;
+        if (!v["no-mcp"] && mcpCandidates.length > 0) {
+            const decision = await promptInstallMcpInteractive(process.stdin, process.stderr, { banner });
+            if (decision.install) {
+                selected = await selectMcpAgentsInteractive(mcpCandidates, process.stdin, process.stderr, { activeId, banner });
+                if (selected.length === 0) mcpSkipped = true;
+            } else {
+                selected = [];
+                mcpSkipped = true;
+            }
+        } else {
+            selected = [];
+            mcpSkipped = true;
+        }
+    } else if (skipSkills && interactive() && !v.yes && !v.json && !dryRun && only.length === 0 && !v["no-mcp"]) {
+        selected = await selectMcpAgentsInteractive(selected, process.stdin, process.stderr, { activeId });
+        pickedInteractively = true;
+        if (selected.length === 0) mcpSkipped = true;
+    }
+
+    let key = apiKey;
+    // Ask for a key only after the interactive skills and MCP choices are complete.
+    const needsInteractiveKey = canAsk && !key && v.auth === "key" && selected.length > 0;
+    const needsLegacyInteractiveLogin = canAsk && !key && !skipSkills && !pickedInteractively && v.auth !== "key";
+    if (needsInteractiveKey || needsLegacyInteractiveLogin) {
+        key = await signInInteractively(baseUrl, v.auth === "key" ? "--auth key needs an Arcmira key." : "The arcmira command line needs a key; agents sign in on their own.");
+    }
+    if (v.auth === "key" && !key && selected.length > 0) throw new UsageError("--auth key needs a key: arcmira login you@example.com, or set ARCMIRA_API_KEY", "missing_key", "arcmira login you@example.com");
+    const auth: Auth = v.auth === "key" ? { kind: "key", key: key ?? "" } : { kind: "oauth" };
 
     const actions = plan(selected, auth, skills);
     if (v["no-mcp"]) for (let i = actions.length - 1; i >= 0; i--) if (actions[i].target === "mcp" || actions[i].target === "plugin") actions.splice(i, 1);
@@ -746,9 +797,10 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     const pluginHostIds = selected
         .filter((h) => Boolean(h.plugin) && auth.kind === "oauth" && !v["no-mcp"] && connected.has(h.id))
         .map((h) => h.id);
-    const canonicalHosts = selected.filter((h) => !(h.id === "claude-code" && auth.kind === "oauth") && typeof h.skills === "string");
-    const skillReport = !v["no-skills"] && canonicalHosts.length > 0
-        ? installCanonicalSkillsDetailed(
+    const canonicalHosts = skillsSelected.filter((h) =>
+        typeof h.skills === "string" && (interactiveTwoStep || !(h.id === "claude-code" && auth.kind === "oauth")));
+    if (!skipSkills && !skillReport && canonicalHosts.length > 0)
+        skillReport = installCanonicalSkillsDetailed(
               canonicalHosts,
               skills,
               process.env,
@@ -757,9 +809,25 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
               pluginHostIds,
               skippedUniversalHosts.map((h) => h.id),
               lockMeta,
-          )
-        : undefined;
-    if (!skillReport && !dryRun && !v["no-skills"] && pluginHostIds.length > 0) {
+          );
+    // If Step 3 added MCP for a universal host that was skipped in Step 1, refresh the lockfile so it is no longer marked skipped.
+    const remainingSkippedUniversalHosts = skippedUniversalHosts.filter((h) => !selected.some((s) => s.id === h.id));
+    if (skillReport && !dryRun && remainingSkippedUniversalHosts.length !== skippedUniversalHosts.length) {
+        const addedUniversal = selected.filter((h) => !h.plugin && h.universal && !skillsSelected.some((s) => s.id === h.id));
+        if (addedUniversal.length > 0) {
+            skillReport = installCanonicalSkillsDetailed(
+                [...canonicalHosts, ...addedUniversal],
+                skills,
+                process.env,
+                Boolean(v.copy),
+                false,
+                pluginHostIds,
+                remainingSkippedUniversalHosts.map((h) => h.id),
+                lockMeta,
+            );
+        }
+    }
+    if (!dryRun && !skipSkills && pluginHostIds.length > 0) {
         recordPluginSkillLock(pluginHostIds, process.env, lockMeta);
     }
 
@@ -791,7 +859,8 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     }
 
     const skillByHost = new Map(skillReport?.hosts.map((h) => [h.hostId, h]) ?? []);
-    const agents: SetupAgentSummary[] = selected.map((host) => {
+    const summaryHosts = [...new Map([...skillsSelected, ...selected].map((h) => [h.id, h])).values()];
+    const agents: SetupAgentSummary[] = summaryHosts.map((host) => {
         const acts = perHostActions.get(host.id) ?? [];
         const notes: string[] = [];
         let ok = true;
@@ -830,9 +899,9 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         const combinedMcp = mcpSimple && skillsDesc ? "MCP" : mcp;
         return { id: host.id, name: host.name, ...(host.id === activeId ? { active: true } : {}), ok, mcp: combinedMcp, skills: skillsDesc, notes };
     });
-    if (skillReport && skippedUniversalHosts.length > 0) {
+    if (skillReport && remainingSkippedUniversalHosts.length > 0) {
         const canonicalShort = abbrevHome(skillReport.canonical, home);
-        for (const host of skippedUniversalHosts) {
+        for (const host of remainingSkippedUniversalHosts) {
             agents.push({
                 id: host.id,
                 name: host.name,
@@ -856,7 +925,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
     if (auth.kind === "oauth") {
         const directCliIds = new Set<AgentId>(["claude-code", "codex", "gemini", "opencode", "hermes-agent", "claude-desktop", "goose"]);
         const uiSignInHosts: typeof selected = [];
-        for (const h of selected) {
+        for (const h of summaryHosts) {
             if (!connected.has(h.id)) continue;
             if (h.id === activeId) {
                 if (h.id === "claude-code") {
@@ -898,6 +967,7 @@ async function runSetup({ values: v, apiKey, baseUrl }: Context): Promise<SetupR
         first_prompt: FIRST_PROMPT,
         cli_key: Boolean(key),
         failed,
+        ...(mcpSkipped ? { mcp_skipped: true } : {}),
     };
 }
 
@@ -1515,8 +1585,8 @@ const COMMANDS: Record<string, Command> = {
     setup: {
         section: "account",
         summary: "Connect the Arcmira MCP server and skills to Claude Code, Codex, Antigravity, Gemini CLI, Grok Build (Cursor), T3 Code, or other coding agents you choose.",
-        usage: "setup [--only <agent>] [--exclude-agent <agent>] [--auth oauth|key] [--copy] [--dry-run] [--yes]",
-        examples: ["arcmira setup", "arcmira setup --dry-run", "arcmira setup --copy --yes", "arcmira setup --only claude-code --only grok-build-cursor --yes"],
+        usage: "setup [--only <agent>] [--exclude-agent <agent>] [--auth oauth|key] [--copy] [--dry-run] [--yes] [--mcp-only]",
+        examples: ["arcmira setup", "arcmira setup --dry-run", "arcmira setup --mcp-only", "arcmira setup --only claude-code --only grok-build-cursor --yes"],
         positionals: "none",
         needsKey: false,
         options: {
@@ -1530,6 +1600,7 @@ const COMMANDS: Record<string, Command> = {
             offline: { type: "boolean", help: "Use bundled fallback skills without fetching updates from the Arcmira manifest." },
             "no-skills": { type: "boolean", help: "Skip skill installation." },
             "no-mcp": { type: "boolean", help: "Skip MCP wiring." },
+            "mcp-only": { type: "boolean", help: "Skip skills and configure MCP only." },
             json: { type: "boolean", help: "Print setup result as JSON." },
         },
         run: runSetup,
@@ -1541,6 +1612,11 @@ const COMMANDS: Record<string, Command> = {
                 return note("dry run: nothing changed. Apply: arcmira setup --yes");
             }
             const maxCol = Math.min(process.stdout.columns || 96, 96);
+            if (r.mcp_skipped && !r.canonical && r.agents.length === 0) {
+                console.log(c.dim("MCP setup skipped; nothing changed."));
+                console.log(c.dim("Add MCP anytime: arcmira setup --mcp-only"));
+                return;
+            }
             if (r.canonical && r.skill_count) {
                 console.log(`${c.green("✓")} ${c.bold("Canonical store")}  ${r.canonical} ${c.dim(`(${r.skill_count} skills)`)}`);
             }
@@ -1552,7 +1628,13 @@ const COMMANDS: Record<string, Command> = {
                     continue;
                 }
                 const mark = a.ok ? c.green("✓") : c.yellow("!");
-                const detail = a.skills ? (a.mcp === "MCP" ? `MCP + ${a.skills}` : `${a.mcp} · ${a.skills}`) : a.mcp;
+                const detail = a.skills
+                    ? (a.mcp === "MCP"
+                        ? `MCP + ${a.skills}`
+                        : a.mcp === "skipped"
+                            ? `${a.skills} ${c.dim("(MCP skipped)")}`
+                            : `${a.mcp} · ${a.skills}`)
+                    : a.mcp;
                 const label = a.active ? c.green(displayName(a).padEnd(nameWidth)) : displayName(a).padEnd(nameWidth);
                 console.log(`  ${mark} ${label}${detail}`);
                 for (const extra of a.notes) {
@@ -1580,6 +1662,7 @@ const COMMANDS: Record<string, Command> = {
             console.log("");
             for (const wrapped of wrapLines(`Then ask your agent: "${r.first_prompt}"`, maxCol, "  ", "")) console.log(wrapped);
             console.log(c.dim("Undo anytime: arcmira skills remove"));
+            if (r.mcp_skipped || !r.mcp_wired) console.log(c.dim("Add MCP anytime: arcmira setup --mcp-only"));
             console.log(c.dim("Other agents: npx add-mcp https://mcp.arcmira.com/mcp"));
             if (!r.cli_key && !(r.auth === "oauth" && r.mcp_wired)) {
                 note("The arcmira command line has no key yet: arcmira login you@example.com");
