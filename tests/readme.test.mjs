@@ -58,40 +58,48 @@ test("jsr/README.md examples return quotes, captions, and an attached tracker", 
     } finally { await fake.close(); }
 });
 
-test("README.md Read the code CLI commands execute cleanly against v1", async () => {
+test("README.md CLI commands execute cleanly against v1", async () => {
     const fake = await startFake();
     try {
         const markdown = readFileSync(new URL("../README.md", import.meta.url), "utf8");
         assert.doesNotMatch(markdown, /[\u2014\u2013]/, "README contains no em/en dashes");
         assert.doesNotMatch(markdown, /you@example\.com/, "README does not show email placeholder login");
-        assert.ok(markdown.includes("<summary>Read the code</summary>"), "README uses Read the code fold");
+        assert.ok(markdown.includes("npm install -g arcmira@latest && arcmira setup --yes"), "README carries the hillclimbed CLI install prompt");
+        assert.ok(markdown.includes("<summary>Search exact quotes and filter by speaker</summary>"), "README uses speaker-search fold");
         const env = { ...process.env, ARCMIRA_NO_UPDATE_CHECK: "1", ARCMIRA_OFFLINE: "1" };
         for (const args of [
-            ["resolve", "Theo Browne", "--type", "person"],
-            ["search", "dev tools", "--by", "ent_290934", "--after", "2026-11-17", "--limit", "5"],
-            ["search", "AGI", "--channel", "UClWkDGXEzsh77GAhs90wpXw", "--limit", "5"],
+            ["search", "how hard can it be", "--limit", "5"],
+            ["resolve", "Jensen Huang", "--type", "person"],
+            ["search", "America", "--by", "ent_122115", "--limit", "5"],
+            ["feedback", "Need the full catalogue of 200 specific fintech channels please email me!", "--category", "missing"],
+            ["momentum", "ent_125247", "ent_124090", "--days", "90"],
+            ["recommendations", "ent_14", "--kind", "organic", "--limit", "5"],
+            ["recommendations", "ent_14", "--kind", "sponsored", "--limit", "5"],
+            ["mentions", "ent_207872", "--sentiment", "negative", "--limit", "5"],
+            ["sponsors", "UC-DRzaGnL_vtBUpCFH5M0tg", "--limit", "5"],
+            ["monitors", "create", "Zeal's fans", "--frequency", "realtime", "--webhook-url", "https://your-agent.example/hook"],
+            ["monitors", "add", "mon_123", "ent_2"],
             ["transcripts", "quote", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
             ["transcripts", "get", "dQw4w9WgXcQ", "--quality", "premium"],
-            ["mentions", "ent_14"],
-            ["sponsors", "UC-DRzaGnL_vtBUpCFH5M0tg"],
-            ["recommendations", "ent_14", "--kind", "organic"],
-            ["monitors", "create", "Acme negative watch", "--frequency", "realtime", "--slack-integration", "slk_123", "--slack-channel", "C01234567", "--webhook-url", "https://your-agent.example/hook"],
-            ["feedback", "Need the full catalogue of 200 specific fintech channels please email me!", "--category", "missing"],
         ]) {
             const res = await runCli([...args, "--base-url", fake.baseUrl, "--key", "fixture-key"], env);
             assert.equal(res.status, 0, `arcmira ${args.join(" ")} failed: ${res.stderr}`);
         }
         assert.deepEqual(fake.requests.map(r => [r.method, r.path]), [
+            ["GET", "/v1/search"],
             ["GET", "/v1/entities/resolve"],
             ["GET", "/v1/search"],
-            ["GET", "/v1/search"],
-            ["GET", "/v1/transcripts/dQw4w9WgXcQ/quote"],
-            ["GET", "/v1/transcripts/dQw4w9WgXcQ"],
+            ["POST", "/v1/feedback"],
+            ["GET", "/v1/entities/ent_125247/momentum"],
+            ["GET", "/v1/entities/ent_124090/momentum"],
+            ["GET", "/v1/recommendations"],
+            ["GET", "/v1/recommendations"],
             ["GET", "/v1/mentions"],
             ["GET", "/v1/channels/UC-DRzaGnL_vtBUpCFH5M0tg/sponsors"],
-            ["GET", "/v1/recommendations"],
             ["POST", "/v1/monitors"],
-            ["POST", "/v1/feedback"],
+            ["POST", "/v1/monitors/mon_123/entities"],
+            ["GET", "/v1/transcripts/dQw4w9WgXcQ/quote"],
+            ["GET", "/v1/transcripts/dQw4w9WgXcQ"],
         ]);
     } finally { await fake.close(); }
 });

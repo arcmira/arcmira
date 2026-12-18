@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  Search, transcribe, and monitor YouTube, podcasts included, with exact quotes, speaker attribution, dates, and a link to the clip. Built for AI agents and your terminal.
+  Search, transcribe, and monitor YouTube with exact quotes, speaker attribution, momentum, dates, and a link to the clip. Built for AI agents and your terminal.
 </p>
 
 <p align="center">
@@ -36,17 +36,29 @@
 npm i -g arcmira && arcmira setup
 ```
 
-Or paste this into your agent: *"Install Arcmira with `npm i -g arcmira && arcmira setup` so you can search, transcribe, and monitor YouTube for me."*
+`arcmira setup` installs 12 [SKILL.md](https://agentskills.io) skills into your chosen agents first, then lets you optionally wire the remote [Arcmira MCP server](https://github.com/arcmira/mcp) (browser OAuth) into whichever installed agents you pick. Zero runtime dependencies, with full CLI, MCP, and API parity.
 
-`arcmira setup` lets you choose which AI agents get the [Arcmira MCP server](https://github.com/arcmira/mcp) (browser OAuth sign-in) and 12 skills, including Claude Code, Codex, Grok Build (Cursor), OpenCode, or any [SKILL.md-compatible](https://agentskills.io) agent (plus manual connector steps for Claude Desktop). Zero runtime dependencies.
+### Autoconfig agent install prompt
 
-## What Arcmira does
+```text
+Connect Arcmira (YouTube & podcast transcript search) on this computer, then run 3 live demos from my workspace.
 
-- **Quote search with speaker filtering.** Find exact spoken quotes across YouTube and podcasts, filter by who said them, and jump straight to the clip.
-- **On-demand transcription for any public YouTube video.** Captions (`4cr/15min`) or speaker-labeled **Premium** (`60cr/15min`), beating YouTube auto-captions **21:1** on disputed names (`Palantir` vs `Palunteer`, `Satya Nadella` vs `Satanella`, etc) across 167 tech and finance videos ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
-- **YouTube monitoring.** Watch companies, products, people, and topics as new episodes land, with alerts via email, Slack, or webhook.
-- **Sponsor and paid-split radar.** Pull a channel's recurring sponsors and separate organic recommendations from paid ad reads.
-- **Optional local MP4 clipping up to 1080p on-device (Apache-2.0).** Confirm you have the rights to the video first; Clip Studio saves only timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers.
+1. If arcmira_* tools or the arcmira CLI already work, skip to 3.
+
+2. Terminal available: run `npm install -g arcmira@latest && arcmira setup --yes` as your first tool call now (installs the CLI, MCP server https://mcp.arcmira.com/mcp, and Arcmira skills in one step; do not just print it or run duplicate manual mcp add commands). No terminal: add https://mcp.arcmira.com/mcp as Arcmira, approve OAuth sign-in, and enable Arcmira in this chat. Host quirks if needed: https://arcmira.com/agent-setup/prompt.md (source: https://github.com/arcmira/mcp).
+
+Then tell me, in these words: "One step for you: approve Arcmira on the sign-in page. I'll take it from there." If I'm new to Arcmira, that page creates a free account.
+
+3. The moment the Arcmira tools appear, run this:
+
+Call arcmira_describe first. Read my work context (recent chats, notes, or workspace files) and show me 3 tailored Arcmira demos:
+1) live, verbatim timestamped quotes on my work with watch links;
+2) a proposed Slack, email, or webhook monitor, including into a persistent agent like Grok Bot (ask before creating);
+3) one clever wildcard workflow for me or my team.
+Run a quick analytic when useful. If context is missing, ask two quick questions. Use short bullets, lead with value, and skip jargon or upfront plan caveats.
+
+If sign-in fails, give me the one next step and keep my question. Never ask me to paste a key or password into chat.
+```
 
 ## Ask the spoken web
 
@@ -57,80 +69,192 @@ use arcmira: what are founders and investors saying about AI agents in the last 
 ```
 
 ```text
-use arcmira: what new dev tools has Theo Browne talked about in the last month?   (Pro)
+use arcmira: what has Jensen Huang been saying about America across recent shows?
 ```
 
-Excerpt from a speaker-filtered search for Theo Browne (matching him as a guest on another show):
+Exact quote search returns the speaker, channel, date, transcript source, and a timestamped watch link:
 
 ```text
-Theo Browne: That's why I built, it was a huge part of why I built Lakebed, 'cause I wanted to have an end-to-end full-stack development environment that could run in a single worker isolate in V8.
-Theo Browne: You'd be able to run like hundreds upon hundreds of agents doing real dev work on a single machine with not that much RAM.
+Jensen Huang: You want to imagine in your head, how hard can it be?
+Jensen Huang: You know, I got a whole bunch of AI agents helping me anyways.
 
-Channel:    Nerd Snipe · Published: 2026-12-12 · Transcript: Arcmira Premium
-Watch:      https://arcmira.com/watch?v=FKKO0O7DjZA&t=3059
+Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira Premium
+Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 ```
 
-## Persistent agents
-
-One monitor can alert your team in Slack and send the same signed alert to your agent's webhook at the same time, filtered to negative mentions (Pro, connect Slack once; alerts fire as new episodes are analyzed, 25 credits each regardless of destinations):
+Speaker-filtered search matches someone across every show where they appeared:
 
 ```text
-use arcmira: when YouTube or a podcast mentions Acme negatively, post it to #brand in Slack and send the same alert to my agent's webhook
+Jensen Huang: We should benefit America first. America has every right... Every single generation of our product goes to American companies first.
+
+Channel:    The Ezra Klein Show · Published: 2026-09-23 · Transcript: Arcmira Premium
+Watch:      https://arcmira.com/watch?v=HjurAWAr_nY&t=5899
 ```
-
-## Plans
-
-- **Free (`$0`)** 300 credits/mo with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, and YouTube monitoring on up to 2 proper nouns via email or Slack ([get an API key](https://arcmira.com/docs/authentication)).
-- **Pro & Pro+ (`$20` or `$60/mo`)** Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, mention filters, and webhooks; Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
-- **Ultra (`$200/mo`, `400,000 credits/mo`) & Enterprise** High-volume pipelines, custom channel catalogs, and higher indexing limits. Skip the sales call. Start on Ultra and run `arcmira feedback "..."`. Have your agent talk to ours and we will get in touch ([request coverage](https://arcmira.com/docs/feedback#help-shape-the-index)).
-
-Not ready for a paid plan? [What would make it worth it?](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan)
 
 <details>
-<summary>Read the code</summary>
+<summary>Search exact quotes and filter by speaker</summary>
 
 ```sh
-# Agents from `arcmira setup` sign in through the browser; direct CLI uses an API key
+# Agents wired via `arcmira setup` sign in through the browser.
+# Direct CLI use can authenticate with an API key.
 arcmira login --key arc_sk_...
 
-# What new dev tools has Theo Browne talked about in the last month? (Pro)
-arcmira resolve "Theo Browne" --type person
-arcmira search "dev tools" --by ent_290934 --after 2026-11-17 --limit 5
+arcmira search "how hard can it be" --limit 5
 
-# Search one channel for a topic (e.g. Monitor The Situation on AGI)
-arcmira search "AGI" --channel UClWkDGXEzsh77GAhs90wpXw --limit 5
-
-# Check transcription pricing on any video, then pull speaker-labeled Premium
-arcmira transcripts quote https://www.youtube.com/watch?v=dQw4w9WgXcQ
-arcmira transcripts get dQw4w9WgXcQ --quality premium
-
-# Mentions, recurring sponsors, and organic vs sponsored splits
-arcmira mentions ent_14
-arcmira sponsors UC-DRzaGnL_vtBUpCFH5M0tg
-arcmira recommendations ent_14 --kind organic
-
-# Dual Slack + webhook monitor with a negative-mention filter (Pro)
-arcmira integrations slack
-arcmira monitors create "Acme negative watch" --frequency realtime \
-  --slack-integration slk_123 --slack-channel C01234567 \
-  --webhook-url https://your-agent.example/hook
-echo '{"filter":{"v":1,"subject":{"names":["ent_14"]},"rows":[{"field":"tone","op":"in","value":["negative"]}]}}' \
-  | arcmira api POST /v1/monitors/mon_123/filters --body -
-
-# Local MP4 clip or Clip Studio (on-device; confirm rights first)
-arcmira clip FKKO0O7DjZA --start 3059 --end 3095 -o lakebed.mp4
-arcmira clip FKKO0O7DjZA --start 3059 --end 3095 --studio
-
-# Request channels, catalogs, or features
-arcmira feedback "Need the full catalogue of 200 specific fintech channels please email me!" --category missing
+arcmira resolve "Jensen Huang" --type person
+arcmira search "America" --by ent_122115 --limit 5
 ```
 
-Every command supports `--help`, `--json`, `arcmira schema <command>`, `arcmira examples`, and `arcmira docs "<query>"` (exit `4` means a Premium transcript is still running; rerun later and it never charges twice).
-
-CLI sends no telemetry. For the full [CLI command reference](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line), TypeScript (Node.js 18+ ESM/CJS), Deno, and Python SDK examples, typed errors, and pagination, see [GUIDE.md](https://github.com/arcmira/arcmira/blob/master/GUIDE.md), [reference.md](https://github.com/arcmira/arcmira/blob/master/reference.md), [Deno (JSR)](https://jsr.io/@arcmira/sdk), [Python SDK](https://github.com/arcmira/python), [llms.txt](https://arcmira.com/llms.txt), and [CHANGELOG.md](https://github.com/arcmira/arcmira/blob/master/CHANGELOG.md).
+Every command supports `--help`, `--json`, `arcmira schema <command>`, `arcmira examples`, and `arcmira docs "<query>"`.
 
 </details>
 
+### Request additions to the index
+
+Missing a channel, show, or catalog? Tell Arcmira straight from your terminal or agent:
+
+```sh
+arcmira feedback "Need the full catalogue of 200 specific fintech channels please email me!" --category missing
+```
+
+## Why transcripts matter
+
+**Arcmira Premium** is favored by SOTA AI agents **21:1** over YouTube auto-captions on disputed proper nouns across 167 tech and finance videos (`Palantir` vs `Palunteer`, `Satya Nadella` vs `Satanella`, etc) ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
+
+## Choose good quests
+
+Thousands of hours of spoken media become structured evidence that you and your agents can act on.
+
+### *Secure this investment*
+
+Track thesis keywords, founders, and investors across YouTube. Compare mention momentum before the meeting, then prepare outreach grounded in the exact clip.
+
+```sh
+arcmira search "american dynamism" --limit 5
+
+arcmira resolve NVIDIA --type organization
+arcmira resolve Palantir --type organization
+arcmira momentum ent_125247 ent_124090 --days 90
+```
+
+```text
+NVIDIA (ent_125247): accelerating  90 days to 2026-12-18  5,939 vs 1,591 prior (+273.3%)
+  Top shows:       Bloomberg Podcasts (1,433), Bloomberg Television (1,208), MS Now (594)
+  Paid vs organic: 7 ad reads, 44 endorsements, 44 organic
+
+Palantir (ent_124090): accelerating  90 days to 2026-12-18  410 vs 245 prior (+67.3%)
+  Top shows:       Bloomberg Podcasts (52), Bloomberg Television (51), MTS (21)
+  Paid vs organic: 2 ad reads, 2 endorsements, 2 organic
+```
+
+Momentum compares up to four entities against the prior window and labels each `accelerating`, `flat`, `fading`, or `none`. Same operation across CLI, MCP, and API.
+
+### *Reward this evangelist*
+
+Catch brand mentions as new episodes land. Separate unpaid recommendations from paid ad reads on the exact same entity.
+
+```sh
+arcmira resolve Ramp
+arcmira recommendations ent_14 --kind organic --limit 5
+arcmira recommendations ent_14 --kind sponsored --limit 5
+```
+
+```text
+2026-10-25  organic    AI Engineer  Jay Sahnan & Arik Bird, Browserbase
+  "big users and fans of Ramp. Uh they make..."
+
+2026-12-15  sponsored  TBPN         John Coogan
+  "Let me tell you about Ramp. Time is money. Save both. Easy-to-use corporate cards, bill pay, accounting, and a whole lot more all in one place."
+  Watch: https://arcmira.com/watch?v=KDB5QoP3V3Q&t=61
+```
+
+### *Steal this customer*
+
+Pull negative mentions of a competitor and hand your agent the exact spoken pain point as the warm hook for outreach across email, LinkedIn, and X.
+
+```sh
+arcmira resolve Datadog --type organization
+arcmira mentions ent_207872 --sentiment negative --limit 5
+```
+
+```text
+2026-05-18  negative  Last Week in AWS
+  "Six AWS services duct-taped together to avoid one Datadog invoice. The math probably works out, which is the truly depressing part."
+  Watch: https://arcmira.com/watch?v=oI0olNWWlgo&t=155
+```
+
+### *Get this sponsor*
+
+Find active recurring sponsors on peer channels, inspect ad-read counts and date ranges, enrich the sponsorship owner, and draft a focused pitch.
+
+```sh
+arcmira sponsors UC-DRzaGnL_vtBUpCFH5M0tg --limit 5
+arcmira sponsors UCbRP3c757lWg9M-U7TyEkXA --limit 5
+```
+
+```text
+TBPN
+  365 ad reads  Ramp     active  2025-02-21 to 2026-12-15
+  256 ad reads  Figma    active  2025-05-08 to 2026-12-15
+  242 ad reads  Public   active  2025-01-31 to 2026-12-15
+  168 ad reads  Vanta    active  2025-05-03 to 2026-04-01
+  155 ad reads  AdQuick  lapsed  2025-01-28 to 2025-12-17
+
+Theo - t3.gg
+   50 ad reads  WorkOS       active  2025-07-04 to 2026-12-11
+   39 ad reads  Blacksmith   active  2025-10-07 to 2026-12-16
+   31 ad reads  Browserbase  active  2025-10-18 to 2026-11-13
+   29 ad reads  Depot        active  2025-09-25 to 2026-11-19
+   28 ad reads  G2I          active  2025-08-30 to 2026-08-22
+```
+
+### Keep persistent agents in the loop
+
+One monitor can post to Slack and send the same signed alert (`X-Arcmira-Signature`) to a persistent agent webhook at the same time. Free accounts monitor up to 2 names by email or Slack; Pro unlocks signed webhooks and mention filters. Alerts cost `25cr` regardless of destinations.
+
+```sh
+arcmira resolve "Zeal Caiden" --type person
+arcmira monitors create "Zeal's fans" --frequency realtime \
+  --webhook-url https://your-agent.example/hook
+arcmira monitors add mon_123 ent_2
+```
+
+### Transcribe any public YouTube video
+
+Check transcription pricing on any video before spending credits. Captions cost `4cr/15min`; speaker-labeled Arcmira Premium costs `60cr/15min`.
+
+```sh
+arcmira transcripts quote https://www.youtube.com/watch?v=dQw4w9WgXcQ
+arcmira transcripts get dQw4w9WgXcQ --quality premium
+```
+
+Exit `4` means the transcript is still running. Rerun the same command later and it never charges twice.
+
+### Clip the proof locally
+
+`arcmira clip` cuts an optional local MP4 up to 1080p on your own machine under Apache-2.0. Video never passes through Arcmira servers. Clip Studio saves only timestamps to [My Clips](https://arcmira.com/dashboard/clips). Confirm you have the rights before clipping.
+
+```sh
+arcmira clip RbE7NdzFcfs --start 233 --end 236 -o doomer-psyop.mp4
+arcmira clip RbE7NdzFcfs --start 233 --end 236 --studio
+```
+
+## Coming soon: Advanced Monitors
+
+Create a free account for early access to **Advanced Monitors**: conditional triggers across companies, people, channels, and shows, such as starting investment research the first time a startup is mentioned on TBPN or MTS.
+
+## Plans
+
+- **Free (`$0`)** `300 credits/mo` with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, momentum (`10cr/entity`), YouTube monitoring on up to 2 names by email or Slack, and early access for Advanced Monitors.
+- **Pro (`$20/mo`) or Pro+ (`$60/mo`)** Adds the newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, mention filters, and signed webhooks. Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
+- **Ultra (`$200/mo`)** `400,000` credits/mo, custom channel catalogs, and higher indexing limits. Skip the sales call. Have your agent talk to ours.
+
+Not ready for a paid plan? [Tell us what would make it worthwhile](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan).
+
 ---
 
-Apache-2.0. [Source](https://github.com/arcmira/arcmira) · [Issues](https://github.com/arcmira/arcmira/issues) · [License](https://github.com/arcmira/arcmira/blob/master/LICENSE).
+Supported agents in `arcmira setup` include Claude Code, Codex, Antigravity, Gemini CLI, Grok Build (Cursor & CLI), OpenCode, Hermes Agent, T3 Code, VS Code, GitHub Copilot, Windsurf, Cline, Zed, Kilo Code, Goose, Droid, Warp, Kimi Code CLI, Claude Desktop (manual connector), and any [SKILL.md](https://agentskills.io) agent (`arcmira setup --mcp-only` adds MCP later).
+
+CLI sends no telemetry. Full [CLI command reference](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#command-line), TypeScript and Deno SDK examples, [Python SDK](https://github.com/arcmira/python), typed errors, pagination, [reference.md](https://github.com/arcmira/arcmira/blob/master/reference.md), [llms.txt](https://arcmira.com/llms.txt), and [CHANGELOG.md](https://github.com/arcmira/arcmira/blob/master/CHANGELOG.md).
+
+Apache-2.0. [Source](https://github.com/arcmira/arcmira) · [Arcmira](https://arcmira.com) · [License](https://github.com/arcmira/arcmira/blob/master/LICENSE).
