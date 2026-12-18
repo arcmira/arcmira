@@ -319,10 +319,15 @@ test("search sends ids and the class vocabulary to GET /v1/search", async () => 
     assert.equal(fake.requests.at(-1).query.q, undefined);
     assert.equal(fake.requests.at(-1).query.about, "ent_140750");
     assert.equal(fake.requests.at(-1).query.kind, "sponsored");
+    const emptyScoped = await arcmira(["search", "   ", "--about", "ent_140750"]);
+    assert.equal(emptyScoped.code, 0, emptyScoped.stderr);
+    assert.equal(fake.requests.at(-1).queryHasQ, false);
     const query = await arcmira(["search", "agent payments"]);
     assert.equal(query.code, 0, query.stderr);
     assert.equal(fake.requests.at(-1).query.q, "agent payments");
     assert.equal((await arcmira(["search"])).code, 2);
+    assert.equal((await arcmira(["search", "--kind", "sponsored"])).code, 2);
+    assert.equal((await arcmira(["search", "   "])).code, 2);
     assert.equal((await arcmira(["search", "x", "--by", "ent_91"])).code, 2);
     assert.equal((await arcmira(["search", "x y", "--kind", "recommendation_organic"])).code, 2);
     assert.equal((await arcmira(["search", "x y", "--about", "ent_abc"])).code, 2);

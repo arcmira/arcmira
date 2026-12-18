@@ -2199,7 +2199,8 @@ function validate(name: string, command: Command, values: Values, positionals: s
     if ((shape === "one" || shape === "text" || shape === "many") && positionals.length === 0 && !scopedSearch) throw new UsageError(`${name} needs an argument: arcmira ${command.usage}`, "missing_argument");
     if (shape === "one" && positionals.length > 1) throw new UsageError(`${name} takes one argument, got ${positionals.length}; quote a name with spaces`, "unexpected_argument");
     if (shape === "optional" && positionals.length > 1) throw new UsageError(`${name} takes at most one argument, got ${positionals.length}; quote a name with spaces`, "unexpected_argument");
-    if (shape === "text" && !(scopedSearch && positionals.length === 0) && positionals.join(" ").trim().length < 2) throw new UsageError(`${name} needs a query of 2 or more characters`, "invalid_query");
+    const trimmedText = positionals.join(" ").trim();
+    if (shape === "text" && !(scopedSearch && trimmedText.length === 0) && trimmedText.length < 2) throw new UsageError(`${name} needs a query of 2 or more characters`, "invalid_query");
     for (const [key, spec] of Object.entries(command.options)) {
         for (const value of many(values[key])) {
             if (spec.int) {
