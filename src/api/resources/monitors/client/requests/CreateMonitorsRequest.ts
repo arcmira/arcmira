@@ -12,14 +12,18 @@ export interface CreateMonitorsRequest {
     "Idempotency-Key"?: string;
     /** Display name (1-100 characters). Required on create. */
     name: string;
-    /** Desired email recipients. External recipients must confirm before delivery. Free includes one additional recipient per monitor; paid plans allow up to 20 total. Default []. */
+    /** Desired email recipients. External recipients must confirm before delivery. Free includes one additional recipient per monitor; paid plans allow up to 20 total. On create, omitting it along with every Slack and webhook field emails alerts to the caller's own verified address; [] keeps the monitor with no email recipients. */
     notify_emails?: string[];
-    /** Delivery cadence. Default realtime. Values: realtime (as analysis completes), hourly (hourly digest), daily (daily digest). */
+    /** Delivery cadence. Default realtime. Values: realtime or instant (as analysis completes), hourly, daily, weekly, or custom. */
     notify_frequency?: CreateMonitorsRequest.NotifyFrequency;
-    /** Digest day of week. Default "monday". Consulted only by weekly digests, which are dashboard-configured today; inert for API-set frequencies. */
-    digest_day?: string;
-    /** Digest send hour as HH:MM (account timezone). Default "09:00". Applies to daily digests. */
+    /** Digest day of week. Default monday. Used by weekly digests. */
+    digest_day?: CreateMonitorsRequest.DigestDay;
+    /** Digest send time as HH:MM UTC. Default 09:00. */
     digest_time?: string;
+    /** For custom cadence, interval unit. */
+    digest_interval_unit?: CreateMonitorsRequest.DigestIntervalUnit;
+    /** For custom cadence, interval value. Supported hours are 2, 3, 4, 6, 8, 12. Supported days are 2, 3, 5, 7, 14, 30. */
+    digest_interval_value?: number;
     /** Enable HMAC-signed webhook delivery (paid plans). When enabled together with webhook_url, the response returns the signing secret (monitor.webhook_secret), recoverable with the original Idempotency-Key during the valid recovery window. PATCHing true also re-enables an auto-disabled webhook and resets its failure counter. */
     notify_webhook?: boolean;
     /** Destination URL for webhook alert deliveries. */
@@ -30,14 +34,36 @@ export interface CreateMonitorsRequest {
     slack_integration_id?: string;
     /** Slack channel id to deliver to. */
     slack_channel_id?: string;
+    /** The new trackers this monitor is made to hold, for a create followed by POST /v1/monitors/{id}/entities. When the plan has fewer free trackers than this, the create answers 403 tracker_limit_reached with unlock and makes no monitor. Omitted: no check. Create only. */
+    trackers_needed?: number;
 }
 
 export namespace CreateMonitorsRequest {
-    /** Delivery cadence. Default realtime. Values: realtime (as analysis completes), hourly (hourly digest), daily (daily digest). */
+    /** Delivery cadence. Default realtime. Values: realtime or instant (as analysis completes), hourly, daily, weekly, or custom. */
     export const NotifyFrequency = {
         Realtime: "realtime",
+        Instant: "instant",
         Hourly: "hourly",
         Daily: "daily",
+        Weekly: "weekly",
+        Custom: "custom",
     } as const;
     export type NotifyFrequency = (typeof NotifyFrequency)[keyof typeof NotifyFrequency];
+    /** Digest day of week. Default monday. Used by weekly digests. */
+    export const DigestDay = {
+        Monday: "monday",
+        Tuesday: "tuesday",
+        Wednesday: "wednesday",
+        Thursday: "thursday",
+        Friday: "friday",
+        Saturday: "saturday",
+        Sunday: "sunday",
+    } as const;
+    export type DigestDay = (typeof DigestDay)[keyof typeof DigestDay];
+    /** For custom cadence, interval unit. */
+    export const DigestIntervalUnit = {
+        Hours: "hours",
+        Days: "days",
+    } as const;
+    export type DigestIntervalUnit = (typeof DigestIntervalUnit)[keyof typeof DigestIntervalUnit];
 }

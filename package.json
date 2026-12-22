@@ -1,6 +1,6 @@
 {
   "name": "arcmira",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "YouTube transcript search and monitoring for your AI: exact quotes, full transcripts and speakers.",
   "license": "Apache-2.0",
   "author": "Arcmira",
@@ -78,6 +78,17 @@
       },
       "default": "./dist/cjs/index.js"
     },
+    "./alerts": {
+      "import": {
+        "types": "./dist/esm/api/resources/alerts/exports.d.mts",
+        "default": "./dist/esm/api/resources/alerts/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/alerts/exports.d.ts",
+        "default": "./dist/cjs/api/resources/alerts/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/alerts/exports.js"
+    },
     "./channels": {
       "import": {
         "types": "./dist/esm/api/resources/channels/exports.d.mts",
@@ -122,6 +133,17 @@
       },
       "default": "./dist/cjs/api/resources/health/exports.js"
     },
+    "./ingest": {
+      "import": {
+        "types": "./dist/esm/api/resources/ingest/exports.d.mts",
+        "default": "./dist/esm/api/resources/ingest/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/ingest/exports.d.ts",
+        "default": "./dist/cjs/api/resources/ingest/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/ingest/exports.js"
+    },
     "./integrations": {
       "import": {
         "types": "./dist/esm/api/resources/integrations/exports.d.mts",
@@ -132,6 +154,17 @@
         "default": "./dist/cjs/api/resources/integrations/exports.js"
       },
       "default": "./dist/cjs/api/resources/integrations/exports.js"
+    },
+    "./lists": {
+      "import": {
+        "types": "./dist/esm/api/resources/lists/exports.d.mts",
+        "default": "./dist/esm/api/resources/lists/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/lists/exports.d.ts",
+        "default": "./dist/cjs/api/resources/lists/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/lists/exports.js"
     },
     "./me": {
       "import": {
@@ -221,6 +254,17 @@
       },
       "default": "./dist/cjs/api/resources/channels/resources/videos/exports.js"
     },
+    "./ingest/jobs": {
+      "import": {
+        "types": "./dist/esm/api/resources/ingest/resources/jobs/exports.d.mts",
+        "default": "./dist/esm/api/resources/ingest/resources/jobs/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/ingest/resources/jobs/exports.d.ts",
+        "default": "./dist/cjs/api/resources/ingest/resources/jobs/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/ingest/resources/jobs/exports.js"
+    },
     "./integrations/slack": {
       "import": {
         "types": "./dist/esm/api/resources/integrations/resources/slack/exports.d.mts",
@@ -231,6 +275,28 @@
         "default": "./dist/cjs/api/resources/integrations/resources/slack/exports.js"
       },
       "default": "./dist/cjs/api/resources/integrations/resources/slack/exports.js"
+    },
+    "./lists/items": {
+      "import": {
+        "types": "./dist/esm/api/resources/lists/resources/items/exports.d.mts",
+        "default": "./dist/esm/api/resources/lists/resources/items/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/lists/resources/items/exports.d.ts",
+        "default": "./dist/cjs/api/resources/lists/resources/items/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/lists/resources/items/exports.js"
+    },
+    "./lists/templates": {
+      "import": {
+        "types": "./dist/esm/api/resources/lists/resources/templates/exports.d.mts",
+        "default": "./dist/esm/api/resources/lists/resources/templates/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/lists/resources/templates/exports.d.ts",
+        "default": "./dist/cjs/api/resources/lists/resources/templates/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/lists/resources/templates/exports.js"
     },
     "./monitors/alerts": {
       "import": {
@@ -253,6 +319,17 @@
         "default": "./dist/cjs/api/resources/monitors/resources/entities/exports.js"
       },
       "default": "./dist/cjs/api/resources/monitors/resources/entities/exports.js"
+    },
+    "./monitors/rules": {
+      "import": {
+        "types": "./dist/esm/api/resources/monitors/resources/rules/exports.d.mts",
+        "default": "./dist/esm/api/resources/monitors/resources/rules/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/monitors/resources/rules/exports.d.ts",
+        "default": "./dist/cjs/api/resources/monitors/resources/rules/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/monitors/resources/rules/exports.js"
     },
     "./monitors/trackers": {
       "import": {

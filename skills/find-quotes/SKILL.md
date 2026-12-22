@@ -64,7 +64,7 @@ return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of
 ## A good answer
 
 - Names the speaker or show it searched, with the id, and quotes the words exactly as the transcript lines give them, trimmed to whole sentences, never paraphrased inside quotation marks.
-- Gives the show, the episode title, the date, and the speaker when the chunk or a premium transcript names one.
+- Gives the show, the episode title, the date, and the speaker when the chunk or an Arcmira transcript names one.
 - Links the `watch_url`, which starts at the moment, and gives a clip start and end in seconds from the transcript lines.
 - Says so when nothing matched, with `as_of`, instead of offering a quote from memory.
 
@@ -72,8 +72,8 @@ return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of
 
 - `search` ranks by the words in `query`; put the distinctive words of the phrase there, not a paraphrase.
 - A chunk found with `speakerIds` can include other people's lines. Lines start with "Name: " when the speaker is known. Quote only the speaker's lines ("Chamath Palihapitiya: ..."), never the whole passage. When no line names a speaker, the passage still matched that person; say the attribution covers the passage, not each line.
-- Caption lines are machine text: fix nothing inside the quotation marks. A premium transcript (`quality: "premium"`, paid plans) adds speaker ids into `speakers[]`.
-- A caption read uses 4 credits per started 15 minutes of its `start`/`end` window, and of the whole episode without one. A Premium read the account does not own yet runs in `arcmira_execute_write` and uses credits for the whole video whatever the window.
+- YouTube caption lines are machine text: fix nothing inside the quotation marks. An Arcmira transcript (`quality: "arcmira"`, default on indexed videos and available on all signed-in plans) adds speaker ids into `speakers[]`.
+- A YouTube captions read (`quality: "youtube"`) uses 5 credits per started 5 minutes of its `start`/`end` window, and of the whole episode without one. An Arcmira transcript read uses 10 credits per started 5 minutes of the whole video once per account whatever the window (5 credits per started 5 minutes on Ultra for the first 1,000 speaker-labeled hours each UTC month), using credits from your plan, then your on-demand budget; starting an on-demand Arcmira transcript for an unindexed video runs in `arcmira_execute_write`.
 - Some videos have no readable caption track yet (`transcript_unavailable`, `transcript_fetching`); quote the search chunk `text` for those and say the words come from the search passage.
 
 Docs: https://arcmira.com/docs/mcp-server

@@ -74,46 +74,78 @@ test("transcript is an alias of transcripts get, listed as an alias", async () =
     assert.match(top.stdout, /^Aliases: transcript is transcripts get, follow is trackers create\.$/m);
 });
 
-test("a Premium read is one GET: 202 exits 4 with the eta, the next read prints the transcript", async () => {
-    const first = await arcmira(["transcripts", "get", "premiumVid1", "--quality", "premium"]);
+test("an Arcmira read is one GET: 202 exits 4 with the eta, the next read prints the transcript", async () => {
+    const first = await arcmira(["transcripts", "get", "arcmiraVid1", "--quality", "arcmira"]);
     assert.equal(first.code, 4);
     assert.equal(first.stdout, "");
-    assert.match(first.stderr, /Premium for premiumVid1 is still queued, about 3 min left\. Run the same command again later; it reads this job and never uses credits twice\./);
-    const second = await arcmira(["transcripts", "get", "premiumVid1", "--quality", "premium"]);
+    assert.match(first.stderr, /Arcmira transcript for arcmiraVid1 is still queued, about 3 min left\. Run the same command again later; it reads this job and never uses credits twice\./);
+    assert.equal(fake.requests.at(-1).query.quality, "arcmira");
+    const second = await arcmira(["transcripts", "get", "arcmiraVid1", "--quality", "arcmira"]);
     assert.equal(second.code, 0, second.stderr);
     assert.match(second.stdout, /John Coogan: Ramp has been on the show/);
     assert.equal(fake.requests.filter((r) => r.method !== "GET" && r.path.startsWith("/v1/transcri")).length, 0, "no POST");
-    const json = await arcmira(["transcripts", "get", "pendingVid1", "--quality", "premium", "--json"]);
+    const json = await arcmira(["transcripts", "get", "pendingVid1", "--quality", "arcmira", "--json"]);
     assert.equal(json.code, 4);
     assert.equal(JSON.parse(json.stdout).state, "pending");
 });
 
-test("a failed Premium transcription exits 1 and transcribes again only with --retry", async () => {
-    const failed = await arcmira(["transcripts", "get", "failedVid01", "--quality", "premium"]);
-    assert.equal(failed.code, 1);
-    assert.match(failed.stderr, /The last Premium transcription of failedVid01 was refunded \(Transcription timed out\)\. Run it again with --retry to transcribe it again, which uses credits again\./);
-    const retried = await arcmira(["transcripts", "get", "failedVid01", "--quality", "premium", "--retry"]);
-    assert.equal(retried.code, 4);
-    assert.equal(fake.requests.at(-1).query.retry, "true");
+test("transcripts get handles --quality arcmira, --quality youtube, omitted default, and legacy premium/captions aliases", async () => {
+    const omitted = await arcmira(["transcripts", "get", "indexedVid1", "--json"]);
+    assert.equal(omitted.code, 0, omitted.stderr);
+    assert.equal(fake.requests.at(-1).query.quality, undefined);
+    assert.equal(JSON.parse(omitted.stdout).quality, "arcmira");
+    assert.equal(JSON.parse(omitted.stdout).source, "arcmira");
+
+    const yt = await arcmira(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "youtube", "--json"]);
+    assert.equal(yt.code, 0, yt.stderr);
+    assert.equal(fake.requests.at(-1).query.quality, "youtube");
+    assert.equal(JSON.parse(yt.stdout).quality, "youtube");
+
+    const legacyPremium = await arcmira(["transcripts", "get", "pendingVid2", "--quality", "premium", "--json"]);
+    assert.equal(legacyPremium.code, 4);
+    assert.equal(fake.requests.at(-1).query.quality, "arcmira");
+    assert.equal(JSON.parse(legacyPremium.stdout).state, "pending");
+
+    const legacyCaptions = await arcmira(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "captions", "--json"]);
+    assert.equal(legacyCaptions.code, 0, legacyCaptions.stderr);
+    assert.equal(fake.requests.at(-1).query.quality, "youtube");
+    assert.equal(JSON.parse(legacyCaptions.stdout).quality, "youtube");
+
+    const invalid = await arcmira(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "best"]);
+    assert.equal(invalid.code, 2);
+    assert.match(invalid.stderr, /--quality must be one of arcmira, youtube, got "best"/);
 });
 
-test("a refused Premium read exits 1 with the quote and the unlock", async () => {
-    const quota = await arcmira(["transcripts", "get", "brokeVid001", "--quality", "premium"]);
+test("a failed Arcmira transcription exits 1 and transcribes again only with --retry", async () => {
+    const failed = await arcmira(["transcripts", "get", "failedVid01", "--quality", "arcmira"]);
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /The last Arcmira transcription of failedVid01 was refunded \(Transcription timed out\)\. Run it again with --retry to transcribe it again, which uses credits again\./);
+    const retried = await arcmira(["transcripts", "get", "failedVid01", "--quality", "arcmira", "--retry"]);
+    assert.equal(retried.code, 4);
+    assert.equal(fake.requests.at(-1).query.retry, "true");
+    assert.equal(fake.requests.at(-1).query.quality, "arcmira");
+});
+
+test("a refused Arcmira read exits 1 with the quote and the unlock", async () => {
+    const quota = await arcmira(["transcripts", "get", "brokeVid001", "--quality", "arcmira"]);
     assert.equal(quota.code, 1);
     assert.match(quota.stderr, /^error 402 quota_exceeded quota_exceeded: /m);
-    assert.match(quota.stderr, /^quote: 75 rows, 300 credits from mixed$/m);
-    const plan = await arcmira(["transcripts", "get", "freeVid0001", "--quality", "premium", "--json"]);
+    assert.match(quota.stderr, /^quote: 5 rows, 20 credits from mixed$/m);
+    const quotaJson = await arcmira(["transcripts", "get", "brokeVid001", "--quality", "arcmira", "--json"]);
+    assert.equal(quotaJson.code, 1);
+    assert.equal(JSON.parse(quotaJson.stderr).error.retryable, false);
+    const plan = await arcmira(["transcripts", "get", "freeVid0001", "--quality", "arcmira", "--json"]);
     assert.equal(plan.code, 1);
-    assert.equal(JSON.parse(plan.stderr).error.details.quote.rows, 75);
+    assert.equal(JSON.parse(plan.stderr).error.details.quote.rows, 5);
 });
 
 test("retired commands and flags say what replaced them, exit 2, no call", async () => {
     const before = fake.requests.length;
     const request = await arcmira(["transcripts", "request", "dQw4w9WgXcQ"]);
     assert.equal(request.code, 2);
-    assert.match(request.stderr, /^arcmira transcripts request is gone since 0\.4\.0; a Premium read now starts the transcription itself/);
+    assert.match(request.stderr, /^arcmira transcripts request is gone since 0\.4\.0; an Arcmira read now starts the transcription itself/);
     assert.equal((await arcmira(["transcripts", "status", "2f2b4a3e-8d1c-4c8e-9a0f-1b2c3d4e5f60"])).code, 2);
-    const wait = await arcmira(["transcripts", "get", "premiumVid3", "--quality", "premium", "--wait"]);
+    const wait = await arcmira(["transcripts", "get", "arcmiraVid3", "--quality", "arcmira", "--wait"]);
     assert.equal(wait.code, 2);
     assert.match(wait.stderr, /Unknown option '--wait'/);
     assert.equal(fake.requests.length, before);
@@ -251,6 +283,9 @@ test("monitors create and update send snake_case fields; a webhook prints its se
     assert.equal(created.code, 0, created.stderr);
     assert.deepEqual(fake.requests.at(-1).body, { name: "Launches", notify_frequency: "realtime", notify_emails: ["a@example.com", "b@example.com"], notify_webhook: true, webhook_url: "https://example.com/hook" });
     assert.match(created.stdout, /^webhook secret \(shown once\): whsec_once$/m);
+    const weekly = await arcmira(["monitors", "create", "Weekly digest", "--frequency", "weekly"]);
+    assert.equal(weekly.code, 0, weekly.stderr);
+    assert.deepEqual(fake.requests.at(-1).body, { name: "Weekly digest", notify_frequency: "weekly" });
     assert.equal((await arcmira(["monitors", "create", "Launches"])).code, 2);
     await arcmira(["monitors", "update", "mon_1", "--resume", "--name", "Fintech daily"]);
     assert.deepEqual(fake.requests.at(-1).body, { name: "Fintech daily", paused: false });
@@ -313,12 +348,21 @@ test("search sends ids and the class vocabulary to GET /v1/search", async () => 
     assert.equal(browse.code, 0, browse.stderr);
     assert.deepEqual(fake.requests.at(-1).query, { by: "ent_91", limit: "5" });
     assert.equal(fake.requests.at(-1).queryHasQ, false);
-    const about = await arcmira(["search", "--about", "ent_140750", "--kind", "sponsored"]);
+    const about = await arcmira(["search", "--about", "ent_140750", "--kind", "sponsored", "--fields", "compact", "--source", "arcmira"]);
     assert.equal(about.code, 0, about.stderr);
     assert.equal(fake.requests.at(-1).queryHasQ, false);
     assert.equal(fake.requests.at(-1).query.q, undefined);
     assert.equal(fake.requests.at(-1).query.about, "ent_140750");
+    assert.equal(fake.requests.at(-1).query.fields, "compact");
     assert.equal(fake.requests.at(-1).query.kind, "sponsored");
+    assert.equal(fake.requests.at(-1).query.source, "arcmira");
+    const legacySource = await arcmira(["search", "agent payments", "--source", "arcmira_premium"]);
+    assert.equal(legacySource.code, 0, legacySource.stderr);
+    assert.equal(fake.requests.at(-1).query.source, "arcmira");
+    const compactTranscript = await arcmira(["transcripts", "get", "dQw4w9WgXcQ", "--max-chars", "5000", "--fields", "compact"]);
+    assert.equal(compactTranscript.code, 0, compactTranscript.stderr);
+    assert.equal(fake.requests.at(-1).query.max_chars, "5000");
+    assert.equal(fake.requests.at(-1).query.fields, "compact");
     const emptyScoped = await arcmira(["search", "   ", "--about", "ent_140750"]);
     assert.equal(emptyScoped.code, 0, emptyScoped.stderr);
     assert.equal(fake.requests.at(-1).queryHasQ, false);

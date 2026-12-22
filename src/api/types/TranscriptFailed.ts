@@ -8,13 +8,13 @@ export interface TranscriptFailed {
     job: Arcmira.TranscriptJob;
     /** The failed job in brief, as job.status and job.error. */
     last_attempt: TranscriptFailed.LastAttempt;
-    /** The next step. Read again with retry=true to start a new Premium transcript, or wait while the refund settles. */
+    /** The next step. Read again with retry=true to start a new Arcmira transcript, or wait while the refund settles. */
     note: string;
 }
 
 export namespace TranscriptFailed {
     export const Quality = {
-        Premium: "premium",
+        Arcmira: "arcmira",
     } as const;
     export type Quality = (typeof Quality)[keyof typeof Quality];
 

@@ -4,53 +4,87 @@ import type * as Arcmira from "../index.js";
 
 export interface TranscriptResponse {
     video: Arcmira.TranscriptVideo;
-    /** The requested quality. Premium is served only with an owned unlock; it never falls back to captions. */
+    /** The delivered transcript quality: arcmira (speaker-labeled Arcmira transcript) or youtube (raw YouTube captions). Explicit quality=arcmira never falls back to YouTube captions; omitted quality serves Arcmira on indexed videos and YouTube captions immediately on unindexed videos. */
     quality: TranscriptResponse.Quality;
-    /** Public source class. creator_captions were written or approved by the channel, third_party_quick are YouTube automatic captions, arcmira_premium is our own diarized transcript. */
+    /** Public source class. creator_captions were written or approved by the channel, third_party_quick are YouTube automatic captions, arcmira is Arcmira's speaker-labeled transcript. */
     source: TranscriptResponse.Source;
     /** The language of the lines: the resolved track code (asr-en style when the track is automatic) or, when the transcript was translated, the code it was translated into. */
     language: string;
-    /** The transcript's own language, as a code (en, es): the original caption track's, or the language a Premium transcript was spoken and transcribed in. language= returns the transcript in it; a language other than base_language means the lines were translated. */
+    /** The transcript's own language, as a code (en, es): the original caption track's, or the language an Arcmira transcript was spoken and transcribed in. language= returns the transcript in it; a language other than base_language means the lines were translated. */
     base_language: string;
+    /** Present on a ready Arcmira read when Arcmira covered extra credits on the house. */
+    charge?: TranscriptResponse.Charge | undefined;
     /** Every caption track the video offers. Empty when we did not list them on this call. */
     languages: Arcmira.CaptionTrack[];
-    /** The codes language can name on this read. On captions, only the languages YouTube makes available for the video (its own tracks, and its auto-translate languages); on Premium, every language Arcmira translates into, at the Premium rate. */
+    /** The codes language can name on this read. On YouTube captions, only the languages YouTube makes available for the video (its own tracks, and its auto-translate languages); on Arcmira, every language Arcmira translates into, at the Arcmira rate. */
     translation_languages: string[];
     /** Present when timestamps is true. Cite start with watch_url. */
     lines?: TranscriptResponse.Lines.Item[] | undefined;
-    /** Present when timestamps is false. Lines joined on speaker changes for Premium and on sentence boundaries for captions. */
+    /** Present when timestamps is false. Lines joined on speaker changes for Arcmira transcripts and on sentence boundaries for YouTube captions. */
     paragraphs?: TranscriptResponse.Paragraphs.Item[] | undefined;
-    /** Premium only. Speaker identification is right most of the time and wrong sometimes; say it came from Arcmira when a name matters. */
+    /** Arcmira transcripts only. Speaker identification is right most of the time and wrong sometimes; say it came from Arcmira when a name matters. */
     speakers?: TranscriptResponse.Speakers.Item[] | undefined;
-    /** Premium reads only. Opaque id of the transcript you were served, the approved corrections on it, and who speaks each line. It changes when any of those change. */
+    /** Arcmira reads only. Opaque id of the transcript you were served, the approved corrections on it, and who speaks each line. It changes when any of those change. */
     revision?: string | undefined;
-    /** Echoed when you sent start and end. Lines overlapping the window are returned. On captions only the window is billed. An explicit Premium read is charged for the whole video, from the account's plan credits and then its on-demand budget; the window only trims the returned content. */
+    /** Echoed when you sent start and end. Lines overlapping the window are returned. On YouTube captions only the window is billed. An Arcmira unlock uses credits for the whole video from your plan and then your on-demand budget; the window only trims the returned content. */
     range?: TranscriptResponse.Range | undefined;
-    /** Credits this captions read used, in rows (a row is 4 credits): 4 credits per started 15 minutes. 0 on a repeat of the same video, quality, language, translation, and range inside the 7 day dedupe window. Premium reads report 0, because the Premium transcript job carries their charge, except the read that pays for a Premium transcript in another language, which reports its rows. */
+    /** Credits this YouTube captions read used, in rows (a row is 4 credits): 5 credits per started 5 minutes, so 1.25 rows a block. 0 on a repeat of the same video, quality, language, translation, and range inside the 7 day dedupe window. Arcmira reads report 0, because the Arcmira unlock carries their charge, except the read that unlocks an Arcmira transcript in another language, which reports its rows. */
     rows_billed: number;
     /** When the transcript was produced. */
     as_of: string | null;
     premium_job?: Arcmira.TranscriptJob | undefined;
     /** The gate that reduced this response. Present only when something was withheld; carries the same code, gate, and unlock an outright refusal would. */
     access?: TranscriptResponse.Access | undefined;
-    /** One steering sentence for the agent reading this. On Premium it is the diarization disclosure verbatim. */
+    /** One steering sentence for the agent reading this. On Arcmira transcripts it is the speaker-identification disclosure verbatim. */
     note: string;
 }
 
 export namespace TranscriptResponse {
-    /** The requested quality. Premium is served only with an owned unlock; it never falls back to captions. */
+    /** The delivered transcript quality: arcmira (speaker-labeled Arcmira transcript) or youtube (raw YouTube captions). Explicit quality=arcmira never falls back to YouTube captions; omitted quality serves Arcmira on indexed videos and YouTube captions immediately on unindexed videos. */
     export const Quality = {
-        Captions: "captions",
-        Premium: "premium",
+        Arcmira: "arcmira",
+        Youtube: "youtube",
     } as const;
     export type Quality = (typeof Quality)[keyof typeof Quality];
-    /** Public source class. creator_captions were written or approved by the channel, third_party_quick are YouTube automatic captions, arcmira_premium is our own diarized transcript. */
+    /** Public source class. creator_captions were written or approved by the channel, third_party_quick are YouTube automatic captions, arcmira is Arcmira's speaker-labeled transcript. */
     export const Source = {
         CreatorCaptions: "creator_captions",
         ThirdPartyQuick: "third_party_quick",
-        ArcmiraPremium: "arcmira_premium",
+        Arcmira: "arcmira",
     } as const;
     export type Source = (typeof Source)[keyof typeof Source];
+
+    /**
+     * Present on a ready Arcmira read when Arcmira covered extra credits on the house.
+     */
+    export interface Charge {
+        unit: Charge.Unit;
+        /** Credits this job charged. 0 when a prior unlock made it free. */
+        amount: number;
+        /** Where the credits came from. included is the plan's credits, on_demand is the on-demand budget, mixed is both. Present once the job is funded. */
+        from?: Charge.From | undefined;
+        /** Extra credits Arcmira covered on the house for a complimentary overshoot. Never billed or carried forward. */
+        covered_extra_credits?: number | undefined;
+        /** Remaining credit balance after a complimentary overshoot (0 until resets_at). */
+        balance_after?: (number | null) | undefined;
+        /** UTC date (YYYY-MM-DD) when monthly plan credits reset after a complimentary overshoot. */
+        resets_at?: string | undefined;
+    }
+
+    export namespace Charge {
+        export const Unit = {
+            Credits: "credits",
+        } as const;
+        export type Unit = (typeof Unit)[keyof typeof Unit];
+        /** Where the credits came from. included is the plan's credits, on_demand is the on-demand budget, mixed is both. Present once the job is funded. */
+        export const From = {
+            Included: "included",
+            OnDemand: "on_demand",
+            Mixed: "mixed",
+        } as const;
+        export type From = (typeof From)[keyof typeof From];
+    }
+
     export type Lines = Lines.Item[];
 
     export namespace Lines {
@@ -60,9 +94,9 @@ export namespace TranscriptResponse {
             /** Line end in seconds. */
             end: number;
             text: string;
-            /** The person saying this line, present on every Premium line. Join it against speakers[].id. */
+            /** The person saying this line, present on every Arcmira line. Join it against speakers[].id. */
             speaker?: number | undefined;
-            /** Line index, present on every Premium line. Stable within one revision. */
+            /** Line index, present on every Arcmira line. Stable within one revision. */
             index?: number | undefined;
         }
     }
@@ -94,7 +128,7 @@ export namespace TranscriptResponse {
     }
 
     /**
-     * Echoed when you sent start and end. Lines overlapping the window are returned. On captions only the window is billed. An explicit Premium read is charged for the whole video, from the account's plan credits and then its on-demand budget; the window only trims the returned content.
+     * Echoed when you sent start and end. Lines overlapping the window are returned. On YouTube captions only the window is billed. An Arcmira unlock uses credits for the whole video from your plan and then your on-demand budget; the window only trims the returned content.
      */
     export interface Range {
         start: number;
@@ -122,6 +156,8 @@ export namespace TranscriptResponse {
         unlock?: Access.Unlock | undefined;
         /** Present on rate gates. Mirrors the Retry-After header. */
         retry_after_seconds?: number | undefined;
+        /** Present as false on quota and spend-limit refusals when retrying unchanged cannot succeed. */
+        retryable?: boolean | undefined;
         /** Machine data the refusal carries for you to act on. Present only on the codes that name a field here. */
         details?: Access.Details | undefined;
         doc_url: string;
@@ -168,13 +204,23 @@ export namespace TranscriptResponse {
             tier: string;
             /** Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim. */
             url: string;
-            /** Reserved for the agent-discount offer. Always null today. */
-            offer: unknown | null;
+            /** Trial and plan facts when an eligible offer exists. */
+            offer: Unlock.Offer | null;
             /** The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens. */
             action?: Unlock.Action | undefined;
         }
 
         export namespace Unlock {
+            /**
+             * Trial and plan facts when an eligible offer exists.
+             */
+            export interface Offer {
+                trial_days: number | null;
+                monthly_credits: number | null;
+                monthly_usd: number | null;
+                terms: string | null;
+            }
+
             /**
              * The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens.
              */
@@ -196,6 +242,52 @@ export namespace TranscriptResponse {
             limit?: Arcmira.Limit | undefined;
             /** On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page. */
             url?: string | undefined;
+            /** On quote_already_confirmed: the existing ingest job id to poll with GET /v1/ingest/jobs/{job_id}. */
+            job_id?: string | undefined;
+            /** On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget. */
+            fits_in_plan?: Details.FitsInPlan | undefined;
+            recommended_action?: Details.RecommendedAction | undefined;
+            recovery_options?: Record<string, unknown>[] | undefined;
+            plan_math?: Record<string, unknown> | undefined;
+            scan_diagnostics?: Record<string, unknown> | undefined;
+            quote_budget?: Record<string, unknown> | undefined;
+        }
+
+        export namespace Details {
+            /**
+             * On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget.
+             */
+            export interface FitsInPlan {
+                /** Number of newest videos that fit within available credits. */
+                video_count: number;
+                total_requested_videos?: number | undefined;
+                excluded_videos?: number | undefined;
+                selection_order?: FitsInPlan.SelectionOrder | undefined;
+                /** 11-character YouTube video ids included when confirming with mode "fits_in_plan". */
+                video_ids: string[];
+                /** Total credits used by the fits_in_plan subset. */
+                credits: number;
+                from_plan?: number | undefined;
+                from_on_demand?: number | undefined;
+                /** Estimated completion time in seconds for the fits_in_plan subset. */
+                eta_seconds: number;
+            }
+
+            export namespace FitsInPlan {
+                export const SelectionOrder = {
+                    NewestFirst: "newest_first",
+                    RequestOrder: "request_order",
+                } as const;
+                export type SelectionOrder = (typeof SelectionOrder)[keyof typeof SelectionOrder];
+            }
+
+            export const RecommendedAction = {
+                ConfirmAll: "confirm_all",
+                PresentTwoOptions: "present_two_options",
+                NarrowOrSplitRequest: "narrow_or_split_request",
+                RetryAfterReset: "retry_after_reset",
+            } as const;
+            export type RecommendedAction = (typeof RecommendedAction)[keyof typeof RecommendedAction];
         }
     }
 }

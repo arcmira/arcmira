@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.5
+
+Generated from the API document of 2026-12-21 and synced bundled agent skills from arcmira/mcp 0.10.29.
+
+- Switched transcript quality to `arcmira` (default on indexed videos) vs `youtube` captions and search `source` to `arcmira`, with `arcmira transcript` and `client.transcripts.get()` omitting `quality` by default while keeping backward-compatible normalization.
+- Updated `client.channels.episodes()` cursor pagination, `client.transcripts.get()` `max_chars`/`fields`, `client.transcripts.search()` optional-query browsing, `client.recommendations.list()` `mention`/`class`, and `weekly` monitors.
+- Updated bundled skills, guides, and CLI help for current plan credits and 5-minute transcript rates.
+
 ## 0.6.4
 
 Added local YouTube clipping, multi-agent setup, and terminal feedback. Clip Studio saves only the timestamps to [My Clips](https://arcmira.com/dashboard/clips), and video never passes through Arcmira's servers.

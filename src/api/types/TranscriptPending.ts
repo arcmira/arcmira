@@ -5,12 +5,47 @@ import type * as Arcmira from "../index.js";
 export interface TranscriptPending {
     quality: TranscriptPending.Quality;
     video_id: string;
+    /** Present when Arcmira covered extra credits on the house. */
+    charge?: TranscriptPending.Charge | undefined;
+    /** Factual billing note when Arcmira covered extra credits on the house. */
+    note?: string | undefined;
     job: Arcmira.TranscriptJob;
 }
 
 export namespace TranscriptPending {
     export const Quality = {
-        Premium: "premium",
+        Arcmira: "arcmira",
     } as const;
     export type Quality = (typeof Quality)[keyof typeof Quality];
+
+    /**
+     * Present when Arcmira covered extra credits on the house.
+     */
+    export interface Charge {
+        unit: Charge.Unit;
+        /** Credits this job charged. 0 when a prior unlock made it free. */
+        amount: number;
+        /** Where the credits came from. included is the plan's credits, on_demand is the on-demand budget, mixed is both. Present once the job is funded. */
+        from?: Charge.From | undefined;
+        /** Extra credits Arcmira covered on the house for a complimentary overshoot. Never billed or carried forward. */
+        covered_extra_credits?: number | undefined;
+        /** Remaining credit balance after a complimentary overshoot (0 until resets_at). */
+        balance_after?: (number | null) | undefined;
+        /** UTC date (YYYY-MM-DD) when monthly plan credits reset after a complimentary overshoot. */
+        resets_at?: string | undefined;
+    }
+
+    export namespace Charge {
+        export const Unit = {
+            Credits: "credits",
+        } as const;
+        export type Unit = (typeof Unit)[keyof typeof Unit];
+        /** Where the credits came from. included is the plan's credits, on_demand is the on-demand budget, mixed is both. Present once the job is funded. */
+        export const From = {
+            Included: "included",
+            OnDemand: "on_demand",
+            Mixed: "mixed",
+        } as const;
+        export type From = (typeof From)[keyof typeof From];
+    }
 }

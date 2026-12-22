@@ -4,7 +4,7 @@ Search YouTube video and podcast transcripts, read the surrounding conversation,
 
 [Arcmira](https://arcmira.com) · [API docs](https://arcmira.com/docs) · [OpenAPI schema](https://api.arcmira.com/v1/openapi.json) · [MCP setup](https://arcmira.com/docs/mcp-server)
 
-[Investigate a research question](#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search) · [Read a Premium transcript](#premium-transcripts) · [Set up YouTube monitoring](#set-up-youtube-monitoring)
+[Investigate a research question](#investigate-a-research-question-with-youtube-video-and-podcast-transcript-search) · [Read an Arcmira transcript](#arcmira-transcripts) · [Set up YouTube monitoring](#set-up-youtube-monitoring)
 
 ## Install
 
@@ -93,7 +93,7 @@ Apollo, and they're the ones that are financing it.
 Video:      Why AI Demand Is Outrunning Compute Supply
 Channel:    a16z
 Published:  2026-08-31
-Transcript: Arcmira Premium
+Transcript: Arcmira
 Watch:      https://arcmira.com/watch?v=FGC4ofTcg2k&t=760
 --
 ```
@@ -102,7 +102,7 @@ Watch:      https://arcmira.com/watch?v=FGC4ofTcg2k&t=760
 
 Result 20 in this capture points to a financing counterargument. Choose the result number you want from your own output; ranks and results change. The next block continues the same script and prints the surrounding transcript with speaker names and start/end seconds.
 
-Premium uses credits from your plan, then your on-demand budget. It reads the full video even though this example prints only nearby lines. Get a free estimate with `client.transcripts.quote` first; see [Premium states, polling, and retries](https://arcmira.com/docs/transcripts).
+An Arcmira transcript read uses credits from your plan, then your on-demand budget. It reads the full video even though this example prints only nearby lines (omitting `quality` serves an indexed Arcmira transcript automatically and falls back to YouTube captions if unindexed). Get a free estimate with `client.transcripts.quote` first; see [Arcmira transcript states, polling, and retries](https://arcmira.com/docs/transcripts).
 
 ```ts
 // Choose a result from the output above. This capture uses result 20.
@@ -112,7 +112,7 @@ if (!selected) throw new Error("Choose a result number from your search.");
 
 const transcript = await client.transcripts.get({
 	video_id: selected.video_id,
-	quality: "premium",
+	quality: "arcmira",
 	timestamps: true,
 });
 if (transcript.state === "ready") {
@@ -218,7 +218,7 @@ ARCMIRA_AFTER="$(node -e '
 arcmira search "GPU financing" --after "$ARCMIRA_AFTER" --limit 20 --json
 ```
 
-The newest 30 days of indexed conversations, speaker-labeled Premium transcripts, and higher monthly limits require a paid plan starting at $20/month. See [Plans and pricing](https://arcmira.com/pricing).
+Speaker-labeled Arcmira transcripts are available on all signed-in plans using credits from your plan (Free includes 600 credits/month). The newest 30 days of indexed conversations, monitor rules, webhooks, and higher monthly limits require a paid plan starting at $20/month ($1 for 7 days on Pro). See [Plans and pricing](https://arcmira.com/pricing).
 
 Not ready for a paid plan? [Tell us why and what you would pay for](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan). Feedback is free to give and helps us build what you want.
 
@@ -278,9 +278,11 @@ We want to build the index around work that matters to you. Use [`client.feedbac
 
 Feedback is free to give and helps us prioritize the coverage and workflows you need. Keep it coming as your needs evolve. Your requests help us decide what to index and improve next. You can also [ask your agent to send feedback](https://arcmira.com/docs/feedback#help-shape-the-index).
 
-## Premium transcripts
+<a id="premium-transcripts"></a>
 
-A Premium read uses credits from your plan, then your on-demand budget. Get a free estimate for the whole video before reading it:
+## Arcmira transcripts
+
+YouTube captions (`quality: "youtube"`) use `5 credits` per started 5 minutes (`60 credits/hour`) of the requested `start`/`end` window (or the whole video if omitted). Speaker-labeled Arcmira transcripts (`quality: "arcmira"`) are available on all signed-in plans (22.4:1 proper-noun accuracy vs YouTube auto-captions, 95% named speakers) and use `10 credits` per started 5 minutes (`120 credits/hour`) of the whole video, once per account (`5 credits` per started 5 minutes on Ultra for the first `1,000` speaker-labeled hours each UTC month), using credits from your plan, then your on-demand budget (`$1.30` per `1,000` credits on Pro, Pro+, and Ultra). Omitting `quality` serves an indexed Arcmira transcript immediately and falls back to YouTube captions on unindexed videos without starting an async job. Pass `max_chars` (`1,000` to `100,000`) to paginate long transcripts server-side (`pagination: { next_start, has_more, total_chars, returned_chars }`) and `fields: "compact"` to omit language catalogs. Get a free estimate for the whole video before reading it:
 
 ```ts
 import { ArcmiraClient } from "arcmira";
@@ -291,7 +293,7 @@ const estimate = await client.transcripts.quote({ video_id: videoId });
 console.log(JSON.stringify(estimate, null, 2));
 ```
 
-A read with `quality: "premium"` returns one of three states:
+A read with `quality: "arcmira"` returns one of three states:
 
 | State | Next step |
 | --- | --- |
@@ -299,9 +301,9 @@ A read with `quality: "premium"` returns one of three states:
 | `pending` | Wait for `Retry-After` or `job.next_poll_seconds`, then repeat the same read. |
 | `failed` | Inspect `last_attempt`. To start a new transcription, pass `retry: true` once, then omit it while polling. This uses credits again. |
 
-If your account does not yet own the transcript, the read starts transcription. Repeated and concurrent reads join the same job without using credits twice. A failed or refunded attempt returns `failed` without using credits until you request a retry.
+If your account does not yet own the transcript, an explicit `quality: "arcmira"` read starts transcription. Repeated and concurrent reads join the same job without using credits twice. A failed or refunded attempt returns `failed` without using credits until you request a retry.
 
-The following standalone example polls up to six times. A timeout stops the script, not the job. Resume with the same video ID and `quality: "premium"`.
+The following standalone example polls up to six times. A timeout stops the script, not the job. Resume with the same video ID and `quality: "arcmira"`.
 
 ```ts
 import { Arcmira, ArcmiraClient } from "arcmira";
@@ -311,10 +313,10 @@ const videoId = "dQw4w9WgXcQ";
 const sleep = (seconds: number) =>
 	new Promise(resolve => setTimeout(resolve, seconds * 1_000));
 
-async function readPremium() {
+async function readArcmiraTranscript() {
 	for (let attempt = 0; attempt < 6; attempt++) {
 		const { data, rawResponse } = await client.transcripts.get({
-			video_id: videoId, quality: "premium",
+			video_id: videoId, quality: "arcmira",
 		}).withRawResponse();
 		if (data.state === "ready") return data;
 		if (data.state === "failed") {
@@ -326,11 +328,11 @@ async function readPremium() {
 			await sleep(seconds);
 		}
 	}
-	throw new Error("Still processing. Resume the same Premium read later.");
+	throw new Error("Still processing. Resume the same Arcmira transcript read later.");
 }
 
 try {
-	const transcript = await readPremium();
+	const transcript = await readArcmiraTranscript();
 	const names = new Map(
 		(transcript.speakers ?? []).map(speaker => [speaker.id, speaker.name]),
 	);
@@ -349,7 +351,7 @@ try {
 }
 ```
 
-If your plan or budget cannot cover the read, `PaymentRequiredError` reports `quota_exceeded` or `spend_limit_exceeded`. On a free plan, `ForbiddenError` reports `paid_plan_required`. These refusals include the estimate in `error.body.error.details.quote`. Set your on-demand budget in the dashboard; requests do not take a spending amount. See [Plans and usage](https://arcmira.com/docs/usage-and-billing).
+If your plan or budget cannot cover the read, `PaymentRequiredError` reports `quota_exceeded` or `spend_limit_exceeded` with `error.body.error.retryable === false`: stop retrying unchanged requests and present `error.body.error.unlock?.url` verbatim when returned. Refusals include the estimate in `error.body.error.details.quote`. Set your on-demand budget in the dashboard (`$1.30` per `1,000` credits on Pro, Pro+, and Ultra); requests do not take a spending amount. See [Plans and usage](https://arcmira.com/docs/usage-and-billing).
 
 <a id="quickstart"></a>
 
@@ -597,13 +599,15 @@ for (const result of results) {
 
 Every method is listed with its request and response types in [reference.md](./reference.md). The same operations, with `curl` samples, are in the [API reference](https://arcmira.com/docs/api-reference).
 
-### Pagination
+### Response shapes and pagination
+
+Every endpoint returns its domain keys directly (`chunks`, `episodes`, `mentions`, `monitors`, `lines`, `rows`, `sponsors`, `recommendations`, `lists`, `alerts`) rather than a generic `{ data }` wrapper.
 
 A method that returns a `Page` is an async iterable over rows. `page.data` holds the current rows, `page.response` the raw list response (`has_more`, `next_cursor`), and `page.hasNextPage()` / `page.getNextPage()` walk it by hand.
 
 ### Errors
 
-Every non-2xx answer throws a subclass of `ArcmiraError` named for the status: `BadRequestError`, `UnauthorizedError`, `PaymentRequiredError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `TooManyRequestsError`, `InternalServerError` and so on, all under the `Arcmira` namespace. `err.statusCode` is the status and `err.body.error` is the API's error object: `type`, `code`, `message`, `doc_url`, `request_id`, on a plan gate `gate` and `unlock.url`, and `details.quote` on a priced refusal. The envelope is `{ error }` alone. Switch on `type` and `gate` first; `code` is a string whose catalog is in the [errors page](https://arcmira.com/docs/errors).
+Every non-2xx answer throws a subclass of `ArcmiraError` named for the status: `BadRequestError`, `UnauthorizedError`, `PaymentRequiredError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `TooManyRequestsError`, `InternalServerError` and so on, all under the `Arcmira` namespace. `err.statusCode` is the status and `err.body.error` is the API's error object: `type`, `code`, `message`, `doc_url`, `request_id`, on a plan gate `gate` and `unlock.url`, `retryable: false` on `quota_exceeded` and `spend_limit_exceeded`, and `details.quote` on a priced refusal. When `code` is `quota_exceeded` or `spend_limit_exceeded` (`retryable: false`), stop retrying unchanged requests and present `unlock.url` verbatim when returned. The envelope is `{ error }` alone. Switch on `type` and `gate` first; `code` is a string whose catalog is in the [errors page](https://arcmira.com/docs/errors).
 
 ### Runtime and client options
 
@@ -677,16 +681,16 @@ Arcmira ships updates weekly. Three parts keep you current:
 
 ```text
 Data commands (they mirror the MCP client; filters take ids, arcmira resolve finds them)
-  arcmira search <query>              spoken transcript passages for a topic or phrase; --about, --by, --entity (ent_ ids), --channel (UC ids), --kind
+  arcmira search <query>              spoken transcript passages (`chunks`, limit 1..20); --about, --by, --entity (ent_ ids), --channel (UC ids), --kind sponsored|organic|mention, --fields full|compact
   arcmira resolve <name>              a name to one entity id: the best match, an assumed pick, or options; --context settles close calls
-  arcmira mentions <ent_id>           where an entity was mentioned, newest first; filter with `--appearance mentions|appearances|both`, `--details brief|full`, `--q`, and `--sentiment`
+  arcmira mentions <ent_id>           where an entity was mentioned (`mentions`), newest first; filter with `--appearance mentions|appearances|both`, `--details brief|full`, `--q`, and `--sentiment`
   arcmira momentum <ent_id>...        volume in a window against the one before, for one to four entities; --days 7 to 365
-  arcmira sponsors <UC id>            recurring sponsors of a YouTube channel
-  arcmira recommendations <ent_id>    who recommends an entity on air: --kind sponsored, organic, mention or all
-  arcmira episodes <UC id>            newest indexed videos of a channel
-  arcmira transcripts get <video>     full transcript of one YouTube video; --quality premium uses credits from your plan
-  arcmira transcripts quote <video>   free whole-video Premium price
-  arcmira occurrences --channel ...   ranked counts of the entities a set of channels or videos mention
+  arcmira sponsors <UC id>            recurring sponsors of a YouTube channel (`sponsors`)
+  arcmira recommendations <ent_id>    who recommends an entity on air (`recommendations`): --kind sponsored, organic, mention or all
+  arcmira episodes <UC id>            newest indexed videos of a channel (`episodes`); pass --cursor to paginate
+  arcmira transcripts get <video>     full transcript of one YouTube video (`lines`/`paragraphs`); default serves indexed Arcmira (fallback YouTube captions), --quality arcmira|youtube, --max-chars 1000..100000, --fields full|compact
+  arcmira transcripts quote <video>   free whole-video Arcmira transcript price
+  arcmira occurrences --channel ...   ranked counts of the entities a set of channels or videos mention (`rows` and `shared`)
   arcmira status [UC id]              your account and plan, or a channel's coverage
 
 Clip locally
@@ -699,7 +703,7 @@ Follow and alert (these change the account)
   arcmira trackers create <name> --type T --monitor ID   follow an exact name in a monitor; --type person, organization (or org), product, topic, or channel with a UC id
   arcmira trackers list                     every followed name
   arcmira monitors list                     monitors with tracker and alert counts
-  arcmira monitors create <name> --frequency realtime|hourly|daily [--email ...] [--webhook-url URL] [--slack-integration ID --slack-channel ID]
+  arcmira monitors create <name> --frequency realtime|hourly|daily|weekly [--email ...] [--webhook-url URL] [--slack-integration ID --slack-channel ID]
   arcmira monitors update <id> [--name] [--frequency] [--pause|--resume] ...
   arcmira monitors trackers <id>            the names one monitor follows
   arcmira monitors add <id> <ent_id>...     follow indexed entities by id on a monitor
@@ -740,7 +744,7 @@ Local clipping is optional open-source software (Apache-2.0) that runs on your o
 
 Every dated command takes `--after` (inclusive) and `--before` (exclusive), as a date or an ISO 8601 datetime with an offset, read in UTC. September is `--after 2026-09-01 --before 2026-10-01`.
 
-`arcmira transcripts get <video> --quality premium` is one read. When your account does not own the transcript, the read starts transcribing it, using credits from your plan and then your on-demand budget, and exits 4 while it transcribes, naming the minutes left on stderr. Run the same command again later: it reads the same job and never uses credits twice. When the last transcription failed it exits 1 and names the error; add `--retry` to transcribe it again, which uses credits again. A read your plan and budget cannot cover exits 1 and prints the quote. With `--json` the API body is still printed on stdout, so `arcmira transcripts get X --quality premium --json | jq` fails on the exit code under `set -o pipefail`.
+`arcmira transcripts get <video> --quality arcmira` is one read. When your account does not own the transcript, the read starts transcribing it, using credits from your plan and then your on-demand budget, and exits 4 while it transcribes, naming the minutes left on stderr. Run the same command again later: it reads the same job and never uses credits twice. Omitting `--quality` serves an indexed Arcmira transcript automatically and falls back to YouTube captions if unindexed. When the last transcription failed it exits 1 and names the error; add `--retry` to transcribe it again, which uses credits again. A read your plan and budget cannot cover exits 1 and prints the quote. With `--json` the API body is still printed on stdout, so `arcmira transcripts get X --quality arcmira --json | jq` fails on the exit code under `set -o pipefail`.
 
 `arcmira api` follows `gh api`: `-f` adds a string parameter and `-F` a typed one (`true`, `false`, `null`, numbers, `@file`, `key[]=value`). They go to the query string on GET and DELETE, and into a JSON body otherwise. A POST without `-H 'Idempotency-Key: ...'` gets a generated key; `--verbose` shows it. Reuse the same key and input to retry a write. The path may drop the `/v1` prefix.
 
@@ -748,7 +752,7 @@ Every dated command takes `--after` (inclusive) and `--before` (exclusive), as a
 - Output: data on stdout, notes and errors on stderr, no colour. `--json` prints the API response unchanged on stdout; on failure it prints `{"error":{"type","code","message","request_id",...}}` on stderr, the API's own error body or a `usage_error` in the same shape.
 - Errors: every API error names its `request_id` (quote it to support). A 401 adds `try: arcmira login`.
 - Paging: `mentions`, `recommendations` and `episodes` take `--cursor`; the next page's command is printed on stderr, and `next_cursor` is in `--json`. `arcmira api --paginate` follows every page.
-- Exit codes: 0 ok, 1 an API or network error (the message names the code, any unlock link, and the quote on a priced refusal), 2 a usage error (bad input, a name where an id belongs, no key, a command or flag not available yet or retired), 4 Premium is still transcribing (run the same command again later). Input is checked before any request. Exit 3 is retired.
+- Exit codes: 0 ok, 1 an API or network error (the message names the code, any unlock link, and the quote on a priced refusal), 2 a usage error (bad input, a name where an id belongs, no key, a command or flag not available yet or retired), 4 Arcmira transcript is still transcribing (run the same command again later). Input is checked before any request. Exit 3 is retired.
 - Writes (`trackers create`, `monitors create|update|add|attach`, `feedback`) send a fresh `Idempotency-Key`, so the CLI's one retry never applies a write twice.
 - Reserved flags: `--dry-run`, `--force`, `-y`/`--yes`, `--profile` and `--jq` exit 2 in this version outside `arcmira setup` and `arcmira skills remove --yes`; their names are held for write commands to come.
 - Requests carry `User-Agent: arcmira-cli/<version>`. The SDK used on its own sends `arcmira/<version>`.

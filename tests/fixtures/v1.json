@@ -51,7 +51,7 @@
       },
       "settings": {
         "transcripts": {
-          "quality": "captions",
+          "quality": "arcmira",
           "language": "x",
           "timestamps": true
         }
@@ -92,7 +92,7 @@
           },
           "settings": {
             "transcripts": {
-              "quality": "captions",
+              "quality": "arcmira",
               "language": "x",
               "timestamps": true
             }
@@ -106,7 +106,7 @@
     "body": {
       "settings": {
         "transcripts": {
-          "quality": "captions",
+          "quality": "arcmira",
           "language": "x",
           "timestamps": true
         }
@@ -118,7 +118,7 @@
         "body": {
           "settings": {
             "transcripts": {
-              "quality": "captions",
+              "quality": "arcmira",
               "language": "x",
               "timestamps": true
             }
@@ -746,6 +746,7 @@
         "after": "x",
         "before": "x"
       },
+      "note": "x",
       "chunks": [
         {
           "id": "x",
@@ -765,8 +766,7 @@
       "search_index": {
         "state": "live",
         "missing_before": "x"
-      },
-      "note": "x"
+      }
     },
     "responses": {
       "200": {
@@ -804,6 +804,7 @@
             "after": "x",
             "before": "x"
           },
+          "note": "x",
           "chunks": [
             {
               "id": "x",
@@ -823,8 +824,7 @@
           "search_index": {
             "state": "live",
             "missing_before": "x"
-          },
-          "note": "x"
+          }
         }
       }
     }
@@ -924,7 +924,7 @@
         "indexed_through": "x",
         "search_indexed_through": "x",
         "source_mix": {
-          "arcmira_premium": 1,
+          "arcmira": 1,
           "creator_captions": 1,
           "third_party_quick": 1
         }
@@ -941,7 +941,7 @@
             "indexed_through": "x",
             "search_indexed_through": "x",
             "source_mix": {
-              "arcmira_premium": 1,
+              "arcmira": 1,
               "creator_captions": 1,
               "third_party_quick": 1
             }
@@ -1160,6 +1160,7 @@
           "notify_slack": true,
           "slack_integration_id": "x",
           "slack_channel_id": "x",
+          "created_by": "x",
           "created_at": "x",
           "updated_at": "x",
           "access": "account",
@@ -1186,6 +1187,7 @@
               "notify_slack": true,
               "slack_integration_id": "x",
               "slack_channel_id": "x",
+              "created_by": "x",
               "created_at": "x",
               "updated_at": "x",
               "access": "account",
@@ -1213,6 +1215,7 @@
         "notify_slack": true,
         "slack_integration_id": "x",
         "slack_channel_id": "x",
+        "created_by": "x",
         "created_at": "x",
         "updated_at": "x",
         "access": "account",
@@ -1237,6 +1240,7 @@
             "notify_slack": true,
             "slack_integration_id": "x",
             "slack_channel_id": "x",
+            "created_by": "x",
             "created_at": "x",
             "updated_at": "x",
             "access": "account",
@@ -1261,6 +1265,7 @@
             "notify_slack": true,
             "slack_integration_id": "x",
             "slack_channel_id": "x",
+            "created_by": "x",
             "created_at": "x",
             "updated_at": "x",
             "access": "account",
@@ -1287,6 +1292,7 @@
         "notify_slack": true,
         "slack_integration_id": "x",
         "slack_channel_id": "x",
+        "created_by": "x",
         "created_at": "x",
         "updated_at": "x",
         "access": "account",
@@ -1311,6 +1317,7 @@
             "notify_slack": true,
             "slack_integration_id": "x",
             "slack_channel_id": "x",
+            "created_by": "x",
             "created_at": "x",
             "updated_at": "x",
             "access": "account",
@@ -1363,6 +1370,7 @@
           "id": "x",
           "entity_name": "x",
           "entity_type": "x",
+          "kind": "entity",
           "display_name": "x",
           "paused": true,
           "paused_at": "x",
@@ -1383,6 +1391,7 @@
               "id": "x",
               "entity_name": "x",
               "entity_type": "x",
+              "kind": "entity",
               "display_name": "x",
               "paused": true,
               "paused_at": "x",
@@ -1489,6 +1498,64 @@
       }
     }
   },
+  "list_account_alerts": {
+    "status": 200,
+    "body": {
+      "since": "x",
+      "alerts": [
+        {
+          "tracker": {
+            "id": "x",
+            "entity_name": "x",
+            "entity_type": "x",
+            "display_name": "x"
+          },
+          "monitor": {
+            "id": "x",
+            "name": "x"
+          },
+          "entity_id": "x",
+          "mention_ids": [
+            "x"
+          ],
+          "video_id": "x",
+          "video_title": "x",
+          "sent_at": "x"
+        }
+      ],
+      "has_more": true
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "since": "x",
+          "alerts": [
+            {
+              "tracker": {
+                "id": "x",
+                "entity_name": "x",
+                "entity_type": "x",
+                "display_name": "x"
+              },
+              "monitor": {
+                "id": "x",
+                "name": "x"
+              },
+              "entity_id": "x",
+              "mention_ids": [
+                "x"
+              ],
+              "video_id": "x",
+              "video_title": "x",
+              "sent_at": "x"
+            }
+          ],
+          "has_more": true
+        }
+      }
+    }
+  },
   "add_monitor_entities": {
     "status": 200,
     "body": {
@@ -1513,6 +1580,356 @@
               "attached": true
             }
           ]
+        }
+      }
+    }
+  },
+  "add_monitor_rule": {
+    "status": 200,
+    "body": {
+      "tracker": {
+        "id": "x",
+        "entity_name": "x",
+        "entity_type": "x",
+        "kind": "entity",
+        "display_name": "x",
+        "filters": {},
+        "paused": true,
+        "paused_at": "x",
+        "last_notified_at": "x",
+        "created_at": "x",
+        "updated_at": "x",
+        "monitor_id": "x",
+        "email_delivery_count": 1,
+        "webhook_delivery_count": 1,
+        "slack_delivery_count": 1
+      },
+      "rule": {},
+      "sentence": "x",
+      "plan": "free"
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "tracker": {
+            "id": "x",
+            "entity_name": "x",
+            "entity_type": "x",
+            "kind": "entity",
+            "display_name": "x",
+            "filters": {},
+            "paused": true,
+            "paused_at": "x",
+            "last_notified_at": "x",
+            "created_at": "x",
+            "updated_at": "x",
+            "monitor_id": "x",
+            "email_delivery_count": 1,
+            "webhook_delivery_count": 1,
+            "slack_delivery_count": 1
+          },
+          "rule": {},
+          "sentence": "x",
+          "plan": "free"
+        }
+      }
+    }
+  },
+  "list_lists": {
+    "status": 200,
+    "body": {
+      "lists": [
+        {
+          "id": "x",
+          "name": "x",
+          "items": [
+            {
+              "entity_id": "x",
+              "name": "x",
+              "added_at": "x"
+            }
+          ],
+          "item_count": 1,
+          "created_at": "x",
+          "updated_at": "x"
+        }
+      ]
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "lists": [
+            {
+              "id": "x",
+              "name": "x",
+              "items": [
+                {
+                  "entity_id": "x",
+                  "name": "x",
+                  "added_at": "x"
+                }
+              ],
+              "item_count": 1,
+              "created_at": "x",
+              "updated_at": "x"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "create_list": {
+    "status": 201,
+    "body": {
+      "list": {
+        "id": "x",
+        "name": "x",
+        "items": [
+          {
+            "entity_id": "x",
+            "name": "x",
+            "added_at": "x"
+          }
+        ],
+        "item_count": 1,
+        "created_at": "x",
+        "updated_at": "x"
+      }
+    },
+    "responses": {
+      "201": {
+        "status": 201,
+        "body": {
+          "list": {
+            "id": "x",
+            "name": "x",
+            "items": [
+              {
+                "entity_id": "x",
+                "name": "x",
+                "added_at": "x"
+              }
+            ],
+            "item_count": 1,
+            "created_at": "x",
+            "updated_at": "x"
+          }
+        }
+      }
+    }
+  },
+  "list_list_templates": {
+    "status": 200,
+    "body": {
+      "templates": [
+        {
+          "id": "x",
+          "name": "x",
+          "description": "x",
+          "items": [
+            {
+              "entity_id": "x",
+              "name": "x"
+            }
+          ]
+        }
+      ]
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "templates": [
+            {
+              "id": "x",
+              "name": "x",
+              "description": "x",
+              "items": [
+                {
+                  "entity_id": "x",
+                  "name": "x"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "get_list": {
+    "status": 200,
+    "body": {
+      "list": {
+        "id": "x",
+        "name": "x",
+        "items": [
+          {
+            "entity_id": "x",
+            "name": "x",
+            "added_at": "x"
+          }
+        ],
+        "item_count": 1,
+        "created_at": "x",
+        "updated_at": "x"
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "list": {
+            "id": "x",
+            "name": "x",
+            "items": [
+              {
+                "entity_id": "x",
+                "name": "x",
+                "added_at": "x"
+              }
+            ],
+            "item_count": 1,
+            "created_at": "x",
+            "updated_at": "x"
+          }
+        }
+      }
+    }
+  },
+  "rename_list": {
+    "status": 200,
+    "body": {
+      "list": {
+        "id": "x",
+        "name": "x",
+        "items": [
+          {
+            "entity_id": "x",
+            "name": "x",
+            "added_at": "x"
+          }
+        ],
+        "item_count": 1,
+        "created_at": "x",
+        "updated_at": "x"
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "list": {
+            "id": "x",
+            "name": "x",
+            "items": [
+              {
+                "entity_id": "x",
+                "name": "x",
+                "added_at": "x"
+              }
+            ],
+            "item_count": 1,
+            "created_at": "x",
+            "updated_at": "x"
+          }
+        }
+      }
+    }
+  },
+  "delete_list": {
+    "status": 200,
+    "body": {
+      "id": "x",
+      "deleted": true
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "id": "x",
+          "deleted": true
+        }
+      }
+    }
+  },
+  "add_list_items": {
+    "status": 200,
+    "body": {
+      "list": {
+        "id": "x",
+        "name": "x",
+        "items": [
+          {
+            "entity_id": "x",
+            "name": "x",
+            "added_at": "x"
+          }
+        ],
+        "item_count": 1,
+        "created_at": "x",
+        "updated_at": "x"
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "list": {
+            "id": "x",
+            "name": "x",
+            "items": [
+              {
+                "entity_id": "x",
+                "name": "x",
+                "added_at": "x"
+              }
+            ],
+            "item_count": 1,
+            "created_at": "x",
+            "updated_at": "x"
+          }
+        }
+      }
+    }
+  },
+  "remove_list_item": {
+    "status": 200,
+    "body": {
+      "list": {
+        "id": "x",
+        "name": "x",
+        "items": [
+          {
+            "entity_id": "x",
+            "name": "x",
+            "added_at": "x"
+          }
+        ],
+        "item_count": 1,
+        "created_at": "x",
+        "updated_at": "x"
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "list": {
+            "id": "x",
+            "name": "x",
+            "items": [
+              {
+                "entity_id": "x",
+                "name": "x",
+                "added_at": "x"
+              }
+            ],
+            "item_count": 1,
+            "created_at": "x",
+            "updated_at": "x"
+          }
         }
       }
     }
@@ -1563,6 +1980,7 @@
           "id": "x",
           "entity_name": "x",
           "entity_type": "x",
+          "kind": "entity",
           "display_name": "x",
           "filters": {},
           "paused": true,
@@ -1587,6 +2005,7 @@
               "id": "x",
               "entity_name": "x",
               "entity_type": "x",
+              "kind": "entity",
               "display_name": "x",
               "filters": {},
               "paused": true,
@@ -1612,6 +2031,7 @@
         "id": "x",
         "entity_name": "x",
         "entity_type": "x",
+        "kind": "entity",
         "display_name": "x",
         "filters": {},
         "paused": true,
@@ -1634,6 +2054,7 @@
             "id": "x",
             "entity_name": "x",
             "entity_type": "x",
+            "kind": "entity",
             "display_name": "x",
             "filters": {},
             "paused": true,
@@ -1752,7 +2173,7 @@
         "duration_seconds": 1,
         "watch_url": "x"
       },
-      "quality": "captions",
+      "quality": "arcmira",
       "source": "creator_captions",
       "language": "x",
       "base_language": "x",
@@ -1784,7 +2205,7 @@
             "duration_seconds": 1,
             "watch_url": "x"
           },
-          "quality": "captions",
+          "quality": "arcmira",
           "source": "creator_captions",
           "language": "x",
           "base_language": "x",
@@ -1807,7 +2228,7 @@
         "status": 200,
         "body": {
           "state": "failed",
-          "quality": "premium",
+          "quality": "arcmira",
           "video_id": "x",
           "job": {
             "id": "x",
@@ -1840,7 +2261,7 @@
             "duration_seconds": 1,
             "watch_url": "x"
           },
-          "quality": "captions",
+          "quality": "arcmira",
           "source": "creator_captions",
           "language": "x",
           "base_language": "x",
@@ -1872,7 +2293,7 @@
                 "duration_seconds": 1,
                 "watch_url": "x"
               },
-              "quality": "captions",
+              "quality": "arcmira",
               "source": "creator_captions",
               "language": "x",
               "base_language": "x",
@@ -1895,7 +2316,7 @@
             "status": 200,
             "body": {
               "state": "failed",
-              "quality": "premium",
+              "quality": "arcmira",
               "video_id": "x",
               "job": {
                 "id": "x",
@@ -1919,7 +2340,7 @@
         "status": 202,
         "body": {
           "state": "pending",
-          "quality": "premium",
+          "quality": "arcmira",
           "video_id": "x",
           "job": {
             "id": "x",
@@ -2018,6 +2439,240 @@
           ],
           "has_more": true,
           "next_cursor": "x"
+        }
+      }
+    }
+  },
+  "quote_ingest": {
+    "status": 200,
+    "body": {
+      "quote_id": "x",
+      "quote_token": "x",
+      "expires_at": "x",
+      "confirmable": true,
+      "scan_incomplete": true,
+      "truncated": true,
+      "quality": "arcmira",
+      "rate": {
+        "credits": 1,
+        "block_minutes": 1
+      },
+      "sources": [
+        {
+          "label": "x",
+          "channel_id": "x",
+          "after": "x",
+          "before": "x",
+          "videos": 1,
+          "seconds": 1,
+          "credits": 1,
+          "scan_incomplete": true
+        }
+      ],
+      "credits": {
+        "unit": "credits",
+        "total": 1,
+        "from_plan": 1,
+        "from_on_demand": 1,
+        "shortfall": 1
+      },
+      "balance": {
+        "plan_remaining": 1,
+        "on_demand_remaining": 1
+      },
+      "on_demand": {
+        "enabled": true,
+        "remaining_credits": 1
+      },
+      "fits_in_plan": {
+        "video_count": 1,
+        "video_ids": [
+          "x"
+        ],
+        "credits": 1,
+        "eta_seconds": 1
+      },
+      "eta_seconds": 1,
+      "items": [
+        {
+          "video_id": "x",
+          "state": "owned",
+          "credits": 1,
+          "eta_seconds": 1
+        }
+      ],
+      "uncovered_slices": [
+        {
+          "channel_id": "x",
+          "after": "x",
+          "before": "x"
+        }
+      ],
+      "upgrade": {
+        "kind": "x",
+        "action": "x",
+        "on_demand_enabled": true,
+        "shortfall_credits": 1,
+        "docs_url": "x",
+        "dashboard_url": "x"
+      },
+      "note": "x"
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "quote_id": "x",
+          "quote_token": "x",
+          "expires_at": "x",
+          "confirmable": true,
+          "scan_incomplete": true,
+          "truncated": true,
+          "quality": "arcmira",
+          "rate": {
+            "credits": 1,
+            "block_minutes": 1
+          },
+          "sources": [
+            {
+              "label": "x",
+              "channel_id": "x",
+              "after": "x",
+              "before": "x",
+              "videos": 1,
+              "seconds": 1,
+              "credits": 1,
+              "scan_incomplete": true
+            }
+          ],
+          "credits": {
+            "unit": "credits",
+            "total": 1,
+            "from_plan": 1,
+            "from_on_demand": 1,
+            "shortfall": 1
+          },
+          "balance": {
+            "plan_remaining": 1,
+            "on_demand_remaining": 1
+          },
+          "on_demand": {
+            "enabled": true,
+            "remaining_credits": 1
+          },
+          "fits_in_plan": {
+            "video_count": 1,
+            "video_ids": [
+              "x"
+            ],
+            "credits": 1,
+            "eta_seconds": 1
+          },
+          "eta_seconds": 1,
+          "items": [
+            {
+              "video_id": "x",
+              "state": "owned",
+              "credits": 1,
+              "eta_seconds": 1
+            }
+          ],
+          "uncovered_slices": [
+            {
+              "channel_id": "x",
+              "after": "x",
+              "before": "x"
+            }
+          ],
+          "upgrade": {
+            "kind": "x",
+            "action": "x",
+            "on_demand_enabled": true,
+            "shortfall_credits": 1,
+            "docs_url": "x",
+            "dashboard_url": "x"
+          },
+          "note": "x"
+        }
+      }
+    }
+  },
+  "create_ingest_job": {
+    "status": 200,
+    "body": {
+      "job_id": "x",
+      "state": "reserved",
+      "mode": "all",
+      "enqueued_items": 1,
+      "enqueued_slices": 1,
+      "enqueue_failures": 1,
+      "credits": {
+        "reserved": 1,
+        "settled": 1,
+        "released": 1
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "job_id": "x",
+          "state": "reserved",
+          "mode": "all",
+          "enqueued_items": 1,
+          "enqueued_slices": 1,
+          "enqueue_failures": 1,
+          "credits": {
+            "reserved": 1,
+            "settled": 1,
+            "released": 1
+          }
+        }
+      }
+    }
+  },
+  "get_ingest_job": {
+    "status": 200,
+    "body": {
+      "job_id": "x",
+      "state": "reserving",
+      "created_at": "x",
+      "items": [
+        {
+          "video_id": "x",
+          "state": "queued",
+          "credits": 1,
+          "attempts": 1,
+          "terminal_reason": "video_unavailable"
+        }
+      ],
+      "credits": {
+        "reserved": 1,
+        "settled": 1,
+        "released": 1
+      }
+    },
+    "responses": {
+      "200": {
+        "status": 200,
+        "body": {
+          "job_id": "x",
+          "state": "reserving",
+          "created_at": "x",
+          "items": [
+            {
+              "video_id": "x",
+              "state": "queued",
+              "credits": 1,
+              "attempts": 1,
+              "terminal_reason": "video_unavailable"
+            }
+          ],
+          "credits": {
+            "reserved": 1,
+            "settled": 1,
+            "released": 1
+          }
         }
       }
     }

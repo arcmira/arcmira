@@ -11,12 +11,16 @@ export interface Monitor {
     notify_emails: string[];
     /** Every address the monitor reaches, with consent and invitation state. An account is not required to accept. */
     email_recipients?: Monitor.EmailRecipients.Item[] | undefined;
-    /** Delivery cadence. Values: realtime (deliver immediately), hourly (hourly digest), daily (daily digest). */
-    notify_frequency?: string | undefined;
+    /** Delivery cadence. Values: realtime or instant, hourly, daily, weekly, or custom. */
+    notify_frequency?: Monitor.NotifyFrequency | undefined;
     /** Day of week for digest delivery. */
     digest_day?: string | undefined;
-    /** Time of day (HH:MM) for digest delivery. */
+    /** Time of day (HH:MM UTC) for digest delivery. */
     digest_time?: string | undefined;
+    /** Custom cadence interval unit. */
+    digest_interval_unit?: (Monitor.DigestIntervalUnit | null) | undefined;
+    /** Custom cadence interval value. */
+    digest_interval_value?: (number | null) | undefined;
     /** True when webhook delivery is enabled. */
     notify_webhook: boolean;
     /** Webhook destination URL. Null when no webhook is configured. */
@@ -37,6 +41,8 @@ export interface Monitor {
     slack_integration_id: string | null;
     /** Slack channel to deliver to. Null when Slack is not configured. */
     slack_channel_id: string | null;
+    /** The Arcmira user id of the person who created the monitor, the same id email_recipients[].user_id names. In a team account this is the teammate who created it, not the account owner. A restored monitor keeps its creator. Null for monitors created before this field existed. */
+    created_by: string | null;
     /** When the monitor was created. */
     created_at: string;
     /** When the monitor was last updated. */
@@ -87,6 +93,22 @@ export namespace Monitor {
         }
     }
 
+    /** Delivery cadence. Values: realtime or instant, hourly, daily, weekly, or custom. */
+    export const NotifyFrequency = {
+        Realtime: "realtime",
+        Instant: "instant",
+        Hourly: "hourly",
+        Daily: "daily",
+        Weekly: "weekly",
+        Custom: "custom",
+    } as const;
+    export type NotifyFrequency = (typeof NotifyFrequency)[keyof typeof NotifyFrequency];
+    /** Custom cadence interval unit. */
+    export const DigestIntervalUnit = {
+        Hours: "hours",
+        Days: "days",
+    } as const;
+    export type DigestIntervalUnit = (typeof DigestIntervalUnit)[keyof typeof DigestIntervalUnit];
     /** account: the caller owns the account the monitor belongs to, or is an admin in it. member: the caller is a member of that team account, who may edit the monitor and its webhook but may not delete it. */
     export const Access = {
         Account: "account",

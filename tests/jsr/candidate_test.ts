@@ -8,7 +8,7 @@ const result = {
   window: { after: null, before: null },
   chunks: [{
     id: "fixture-1", video_id: "abcdefghijk", channel_id: null,
-    source: "arcmira_premium", published_at: null,
+    source: "arcmira", published_at: null,
     text: "A synthetic passage for the SDK test.", start_seconds: 42,
     line_start_seconds: 42, match: "partial",
     watch_url: "/watch?v=abcdefghijk&t=42", score: 1,
@@ -66,14 +66,14 @@ async function withServer(handler: (request: Request) => Response, run: (client:
   }
 }
 
-Deno.test("real HTTP preserves explicit Premium filters, timestamps and partial coverage", async () => {
+Deno.test("real HTTP preserves explicit Arcmira source filters, timestamps and partial coverage", async () => {
   const seen: { url: string; method: string; headers: Headers }[] = [];
   const response = { ...result, note: "Synthetic partial coverage; not evidence of absence.", access: { gate: "freshness", code: "fixture_gate" } };
   await withServer((request) => {
     seen.push({ url: request.url, method: request.method, headers: new Headers(request.headers) });
     return Response.json(response);
   }, async (client) => {
-    const actual = await client.transcripts.search({ q: "transcript search", limit: 1, source: "arcmira_premium", after: "2026-09-01" });
+    const actual = await client.transcripts.search({ q: "transcript search", limit: 1, source: "arcmira", after: "2026-09-01" });
     if (JSON.stringify(actual) !== JSON.stringify(response)) throw new Error("Full response changed");
   });
   if (seen.length !== 1) throw new Error("Expected exactly one HTTP request");
@@ -81,7 +81,7 @@ Deno.test("real HTTP preserves explicit Premium filters, timestamps and partial 
   const url = new URL(request.url);
   if (request.method !== "GET" || url.pathname !== "/v1/search") throw new Error("Unexpected route");
   if (request.headers.get("Authorization") !== "Bearer fixture-key") throw new Error("Auth missing");
-  if (url.searchParams.get("source") !== "arcmira_premium" || url.searchParams.get("after") !== "2026-09-01") throw new Error("Filters changed");
+  if (url.searchParams.get("source") !== "arcmira" || url.searchParams.get("after") !== "2026-09-01") throw new Error("Filters changed");
 });
 
 Deno.test("real HTTP empty search retains coverage explanation", async () => {
@@ -101,7 +101,7 @@ for (const status of [401, 402, 403, 429, 503]) {
       return Response.json(body, { status, headers: { "x-request-id": "fixture-request-id", "retry-after": "2" } });
     }, async (client) => {
       try {
-        await client.transcripts.search({ q: "transcript search", limit: 1, source: "arcmira_premium" });
+        await client.transcripts.search({ q: "transcript search", limit: 1, source: "arcmira" });
         throw new Error("Expected a refusal");
       } catch (error) {
         if (!(error instanceof ArcmiraError) || error.statusCode !== status) throw error;
@@ -111,6 +111,6 @@ for (const status of [401, 402, 403, 429, 503]) {
       }
     });
     if (seen.length !== 1) throw new Error("Unexpected retry or fallback");
-    if (new URL(seen[0].url).searchParams.get("source") !== "arcmira_premium") throw new Error("Explicit source changed");
+    if (new URL(seen[0].url).searchParams.get("source") !== "arcmira") throw new Error("Explicit source changed");
   });
 }

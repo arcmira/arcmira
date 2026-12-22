@@ -198,5 +198,89 @@
       "alerts"
     ],
     "method": "list"
+  },
+  "list_account_alerts": {
+    "group": [
+      "alerts"
+    ],
+    "method": "list"
+  },
+  "add_monitor_rule": {
+    "group": [
+      "monitors",
+      "rules"
+    ],
+    "method": "add"
+  },
+  "list_lists": {
+    "group": [
+      "lists"
+    ],
+    "method": "list"
+  },
+  "create_list": {
+    "group": [
+      "lists"
+    ],
+    "method": "create"
+  },
+  "list_list_templates": {
+    "group": [
+      "lists",
+      "templates"
+    ],
+    "method": "list"
+  },
+  "get_list": {
+    "group": [
+      "lists"
+    ],
+    "method": "get"
+  },
+  "rename_list": {
+    "group": [
+      "lists"
+    ],
+    "method": "rename"
+  },
+  "delete_list": {
+    "group": [
+      "lists"
+    ],
+    "method": "delete"
+  },
+  "add_list_items": {
+    "group": [
+      "lists",
+      "items"
+    ],
+    "method": "add"
+  },
+  "remove_list_item": {
+    "group": [
+      "lists",
+      "items"
+    ],
+    "method": "remove"
+  },
+  "quote_ingest": {
+    "group": [
+      "ingest"
+    ],
+    "method": "quote"
+  },
+  "create_ingest_job": {
+    "group": [
+      "ingest",
+      "jobs"
+    ],
+    "method": "create"
+  },
+  "get_ingest_job": {
+    "group": [
+      "ingest",
+      "jobs"
+    ],
+    "method": "get"
   }
 }

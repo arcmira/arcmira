@@ -16,7 +16,7 @@ export namespace TranscriptRequestListResponse {
 
     export namespace Requests {
         /**
-         * A Premium transcript job with its processing state, charge and URL for reading the transcript again.
+         * An Arcmira transcript job with its processing state, charge and URL for reading the transcript again.
          */
         export interface Item extends Arcmira.TranscriptJob {
             /** Video title for display. Null when unknown. */

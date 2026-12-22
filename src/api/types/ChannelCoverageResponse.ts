@@ -25,7 +25,7 @@ export namespace ChannelCoverageResponse {
          * searchable_videos split by transcript source class.
          */
         export interface SourceMix {
-            arcmira_premium: number;
+            arcmira: number;
             creator_captions: number;
             third_party_quick: number;
         }

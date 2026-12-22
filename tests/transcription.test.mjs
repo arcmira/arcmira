@@ -21,8 +21,8 @@ const server = createServer(async (req, res) => {
     } else if (url.pathname.includes('/channels/')) {
         const second = url.searchParams.has('cursor');
         result = { episodes: [{ video_id: second ? 'video-2' : 'video-1' }], has_more: !second, next_cursor: second ? null : cursor };
-    } else if (url.pathname.endsWith('/pending0000')) { status = 202; result = body('pending_premium'); }
-    else if (url.pathname.endsWith('/premium0000')) result = body('premium_ready');
+    } else if (url.pathname.endsWith('/pending0000')) { status = 202; result = body('pending_arcmira'); }
+    else if (url.pathname.endsWith('/arcmira0000')) result = body('arcmira_ready');
     else if (url.pathname.endsWith('/broke000000')) { status = 402; result = body('refused_quota'); }
     else if (url.pathname.endsWith('/free0000000')) { status = 403; result = body('paid_plan_required'); }
     else result = body('get_transcript');
@@ -36,25 +36,32 @@ test('the transcript union carries ready (200) and pending (202) with their HTTP
     const ready = await client.transcripts.get({ video_id: 'dQw4w9WgXcQ' }).withRawResponse();
     assert.equal(ready.data.state, 'ready'); assert.equal(ready.rawResponse.status, 200);
     assert.ok(ready.data.lines.length);
-    const premium = await client.transcripts.get({ video_id: 'premium0000', quality: 'premium' });
-    assert.deepEqual(premium, fixtures.premium_ready.body);
-    assert.equal(premium.speakers[0].entity_id, 'ent_91');
-    const pending = await client.transcripts.get({ video_id: 'pending0000', quality: 'premium' }).withRawResponse();
-    assert.deepEqual(pending.data, fixtures.pending_premium.body); assert.equal(pending.rawResponse.status, 202);
+    assert.equal(calls.at(-1).url.searchParams.has('quality'), false);
+    const youtube = await client.transcripts.get({ video_id: 'dQw4w9WgXcQ', quality: 'youtube' });
+    assert.equal(youtube.state, 'ready');
+    assert.equal(calls.at(-1).url.searchParams.get('quality'), 'youtube');
+    const arcmira = await client.transcripts.get({ video_id: 'arcmira0000', quality: 'arcmira' });
+    assert.deepEqual(arcmira, fixtures.arcmira_ready.body);
+    assert.equal(arcmira.quality, 'arcmira');
+    assert.equal(arcmira.source, 'arcmira');
+    assert.equal(arcmira.speakers[0].entity_id, 'ent_91');
+    const pending = await client.transcripts.get({ video_id: 'pending0000', quality: 'arcmira' }).withRawResponse();
+    assert.deepEqual(pending.data, fixtures.pending_arcmira.body); assert.equal(pending.rawResponse.status, 202);
     assert.equal(pending.rawResponse.headers.get('retry-after'), '29');
     assert.equal(pending.data.job.state, 'pending');
-    assert.equal(calls.filter(call => call.method !== 'GET').length, 0, 'a Premium read is one GET; the SDK sends no POST');
+    assert.equal(calls.filter(call => call.method !== 'GET').length, 0, 'an Arcmira read is one GET; the SDK sends no POST');
 });
 
-test('a refused Premium read is a typed error carrying error.details.quote', async () => {
-    const quota = await client.transcripts.get({ video_id: 'broke000000', quality: 'premium' }).catch(e => e);
+test('a refused Arcmira read is a typed error carrying error.details.quote', async () => {
+    const quota = await client.transcripts.get({ video_id: 'broke000000', quality: 'arcmira' }).catch(e => e);
     assert.ok(quota instanceof Arcmira.PaymentRequiredError);
     assert.equal(quota.body.error.code, 'quota_exceeded');
+    assert.equal(quota.body.error.retryable, false);
     assert.deepEqual(quota.body.error.details.quote, fixtures.refused_quota.body.error.details.quote);
-    const plan = await client.transcripts.get({ video_id: 'free0000000', quality: 'premium' }).catch(e => e);
+    const plan = await client.transcripts.get({ video_id: 'free0000000', quality: 'arcmira' }).catch(e => e);
     assert.ok(plan instanceof Arcmira.ForbiddenError);
     assert.equal(plan.body.error.code, 'paid_plan_required');
-    assert.equal(plan.body.error.details.quote.rows, 75);
+    assert.equal(plan.body.error.details.quote.rows, 5);
 });
 
 test('the quote passes through in credits', async () => {

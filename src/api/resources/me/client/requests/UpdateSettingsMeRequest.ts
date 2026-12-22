@@ -16,7 +16,7 @@ export namespace UpdateSettingsMeRequest {
      * Fields to change. An omitted field keeps the value the account already carries.
      */
     export interface Transcripts {
-        /** Default transcript quality for this account: captions or premium. As a default, premium reads only transcripts the account already owns. Owned transcripts remain readable after a plan downgrade; starting new ones requires an eligible plan. */
+        /** Default transcript quality for this account: arcmira (default) or youtube. With arcmira, omitted quality serves speaker-labeled Arcmira transcripts on indexed videos (10 credits per started 5 minutes once per account, 5 on Ultra first 1,000h/mo, 0 on repeat reads) and falls back immediately to YouTube captions on unindexed videos without starting an async job. Owned Arcmira transcripts remain readable after a plan downgrade. */
         quality?: Transcripts.Quality | undefined;
         /** Default comma-separated caption language priority list, tried in order (e.g. "de,en"), at most 5 codes. Use asr for the first automatic track and asr-<code> for a specific one. */
         language?: string | undefined;
@@ -25,10 +25,10 @@ export namespace UpdateSettingsMeRequest {
     }
 
     export namespace Transcripts {
-        /** Default transcript quality for this account: captions or premium. As a default, premium reads only transcripts the account already owns. Owned transcripts remain readable after a plan downgrade; starting new ones requires an eligible plan. */
+        /** Default transcript quality for this account: arcmira (default) or youtube. With arcmira, omitted quality serves speaker-labeled Arcmira transcripts on indexed videos (10 credits per started 5 minutes once per account, 5 on Ultra first 1,000h/mo, 0 on repeat reads) and falls back immediately to YouTube captions on unindexed videos without starting an async job. Owned Arcmira transcripts remain readable after a plan downgrade. */
         export const Quality = {
-            Captions: "captions",
-            Premium: "premium",
+            Arcmira: "arcmira",
+            Youtube: "youtube",
         } as const;
         export type Quality = (typeof Quality)[keyof typeof Quality];
     }

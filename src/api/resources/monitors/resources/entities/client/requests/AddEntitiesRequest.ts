@@ -27,18 +27,17 @@ export namespace AddEntitiesRequest {
         export interface Item {
             /** The exact name to watch, matched case-insensitively against analyzed media, so it can be followed before the entity is indexed. For a channel, the YouTube channel id (UC plus 22 characters); a channel name answers 400 id_required naming GET /v1/entities/resolve?q=...&type=channel. */
             name: string;
-            /** person, organization (org is accepted), product, topic or channel. */
+            /** person, organization, product, topic or channel. company and org are read as organization. */
             type: Item.Type;
             /** For a person tracker this request creates; defaults to the top-level person_match_mode. Other types ignore it. */
             person_match_mode?: Item.PersonMatchMode | undefined;
         }
 
         export namespace Item {
-            /** person, organization (org is accepted), product, topic or channel. */
+            /** person, organization, product, topic or channel. company and org are read as organization. */
             export const Type = {
                 Person: "person",
                 Organization: "organization",
-                Org: "org",
                 Product: "product",
                 Topic: "topic",
                 Channel: "channel",

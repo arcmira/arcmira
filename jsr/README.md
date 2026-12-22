@@ -16,8 +16,8 @@
 
 <p align="center">
   <a href="https://jsr.io/@arcmira/sdk"><img src="https://jsr.io/badges/@arcmira/sdk" alt="JSR @arcmira/sdk" /></a>
-  <a href="https://arcmira.com/pricing"><img src="https://img.shields.io/badge/Free_tier-300_credits%2Fmo-1f883d?style=flat" alt="Free tier 300 credits per month" /></a>
-  <a href="https://arcmira.com/docs/transcript-name-comparison"><img src="https://img.shields.io/badge/Name_accuracy-21%3A1_vs_auto--captions-0969da?style=flat" alt="21:1 name accuracy in 167-video review" /></a>
+  <a href="https://arcmira.com/pricing"><img src="https://img.shields.io/badge/Free_tier-600_credits%2Fmo-1f883d?style=flat" alt="Free tier 600 credits per month" /></a>
+  <a href="https://arcmira.com/docs/transcript-name-comparison"><img src="https://img.shields.io/badge/Name_accuracy-22%3A1_vs_auto--captions-0969da?style=flat" alt="22:1 proper-noun accuracy in 200-video review" /></a>
   <a href="https://github.com/arcmira/arcmira/blob/master/LICENSE"><img src="https://img.shields.io/badge/Zero_deps-Apache--2.0-555555?style=flat" alt="Zero runtime dependencies, Apache-2.0 license" /></a>
 </p>
 
@@ -42,24 +42,24 @@ Set `ARCMIRA_API_KEY` to your API key. Save an example as `example.ts` and run `
 
 Auto-captions drop company names, skip speaker labels, and only work one video at a time. Arcmira transcribes any public YouTube URL with speaker labels and indexes shows for quote search, sponsors, and mention alerts.
 
-In a 167-video tech and finance review, name disagreements favored speaker-labeled **Arcmira Premium** over YouTube automatic captions **21:1** ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
+In a 200-video business and tech review, name disagreements favored speaker-labeled **Arcmira** transcripts over YouTube automatic captions **22.4:1** ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
 
 ## Ways to use Arcmira
 
-Free includes 300 credits/month with no card. Upgrade for the newest 30 days, webhooks, or higher volume.
+Free includes 600 credits/month with no card. Upgrade for the newest 30 days, webhooks, or higher volume.
 
 | Tier | Included | When to pick it |
 | --- | --- | --- |
-| **Free** (`$0`) | 300 credits/mo, captions (`4cr/15min`) or speaker-labeled **Premium** (`60cr/15min`) on any public YouTube URL, search past the newest 30 days, 2 monitored names. | Test transcripts, search, and agent setup first. |
-| **Pro & Pro+** (`$20` or `$60/mo`) | Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, webhooks, paid-vs-organic splits (Pro+), optional on-demand budget caps. | Active research, sponsor tracking, and brand monitoring. [Pricing](https://arcmira.com/pricing). |
-| **Ultra & Enterprise** (Large datasets) | `400,000` credits/mo (`$200/mo` Ultra), 200+ monitored names, coverage prioritization. | **Skip the sales call.** Start on Ultra and run `arcmira feedback` (have your agent talk to ours) with what you need. Our founder will follow up directly. |
+| **Free** (`$0`) | 600 credits/mo, YouTube captions (`5 credits / started 5 min`) or speaker-labeled **Arcmira** transcripts (`10 credits / started 5 min`) on any public YouTube URL, search past the newest 30 days, 2 monitored names. | Test transcripts, search, and agent setup first. |
+| **Pro & Pro+** (`$20` or `$60/mo`, `$1` for 7 days on Pro) | Newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, webhooks, paid-vs-organic splits (Pro+), optional `$1.30 / 1,000` on-demand budget caps. | Active research, sponsor tracking, and brand monitoring. [Pricing](https://arcmira.com/pricing). |
+| **Ultra & Enterprise** (Large datasets) | `200,000` credits/mo (`$200/mo` Ultra), half-price speaker-labeled Arcmira transcripts for the first `1,000` hours/mo (`5 credits / started 5 min`), `$1.30 / 1,000` on-demand credits, 200+ monitored names, coverage prioritization. | **Skip the sales call.** Start on Ultra and run `arcmira feedback` (have your agent talk to ours) with what you need. Our founder will follow up directly. |
 
 ## Tasks
 
 | Task | SDK call | CLI command |
 | --- | --- | --- |
 | Search YouTube and podcast quotes | `transcripts.search({ q, after, before })` | `arcmira search "GPU demand"` |
-| Pull any public YouTube video's transcript | `transcripts.get({ video_id, quality: "premium" })` | `arcmira transcripts get <id-or-url> --quality premium` |
+| Pull any public YouTube video's transcript | `transcripts.get({ video_id, quality: "arcmira" })` | `arcmira transcripts get <id-or-url> --quality arcmira` |
 | Check transcription pricing for a video | `transcripts.quote({ video_id })` | `arcmira transcripts quote <id-or-url>` |
 | Find a company, person, or show id | `entities.resolve({ q, context })` | `arcmira resolve "Linear"` |
 | Read mentions of an entity | `mentions.list({ entity_id })` | `arcmira mentions <entity_id>` |
@@ -131,7 +131,7 @@ Video:      Jensen vs NYT, New Model Reactions, Saudi EVs, You Can See
             Everything
 Channel:    TBPN
 Published:  2026-09-23
-Transcript: Arcmira Premium
+Transcript: Arcmira
 Watch:      https://arcmira.com/watch?v=wDWgNOpna90&t=2428
 --
 
@@ -146,25 +146,25 @@ The newest 30 days of indexed conversations, webhooks, sponsor rows, and higher 
 
 ## Transcribe any YouTube video
 
-Pull a transcript with timestamps for any public YouTube video ID or URL, whether or not it is already in the search index. Captions use `4cr/15min` from the same 300-credit free monthly balance as search, Premium, and alerts.
+Pull a transcript with timestamps for any public YouTube video ID or URL, whether or not it is already in the search index. Omitting `quality` serves an indexed **Arcmira** transcript immediately and falls back to YouTube captions if unindexed. Explicit YouTube captions (`quality: "youtube"`) use `5 credits / started 5 min` (`60/hr`) of the requested window from the same 600-credit free monthly balance as search, Arcmira transcripts, and alerts.
 
-**Keep the names your research depends on.** Misheard company and product names send downstream agents to the wrong entity. Use `quality: "premium"` (`60cr/15min`) for speaker labels and the 21:1 name-accuracy advantage (tested on name disagreements across 167 tech and finance videos, not overall word accuracy).
+**Keep the names your research depends on.** Misheard company and product names send downstream agents to the wrong entity. Use `quality: "arcmira"` on all signed-in plans (`10 credits / started 5 min` once per account, `120/hr`; `5 credits / started 5 min` on Ultra for the first 1,000 speaker-labeled hours each UTC month) for 95% named speaker attribution and the 22.4:1 name-accuracy advantage (tested on name disagreements across 200 business and tech videos, not overall word accuracy).
 
 ```ts
 import { ArcmiraClient } from "jsr:@arcmira/sdk";
 
 const client = new ArcmiraClient({ apiKey: Deno.env.get("ARCMIRA_API_KEY") });
-const transcript = await client.transcripts.get({ video_id: "dQw4w9WgXcQ", quality: "premium" });
+const transcript = await client.transcripts.get({ video_id: "dQw4w9WgXcQ", quality: "arcmira" });
 if (transcript.state === "ready") {
   for (const line of transcript.lines ?? []) console.log(line.start, line.text);
 }
 ```
 
-Get a free cost estimate with `client.transcripts.quote({ video_id })`, then read with `quality: "premium"`. Premium uses credits from your plan, then your on-demand budget. If `pending`, poll after `job.next_poll_seconds`. [Premium states, polling, and retries](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#premium-transcripts).
+Get a free cost estimate with `client.transcripts.quote({ video_id })`, then read with `quality: "arcmira"`. Arcmira transcripts use credits from your plan, then your on-demand budget. If `pending`, poll after `job.next_poll_seconds`. [Arcmira transcript states, polling, and retries](https://github.com/arcmira/arcmira/blob/master/GUIDE.md#arcmira-transcripts).
 
 ## Set up YouTube monitoring for your company
 
-Follow 2 names and get up to 12 alerts a month on a free account, if you use all 300 monthly credits for alerts. Each alert uses 25 credits once per occurrence, regardless of delivery channels or recipients. Get alerts as new mentions are analyzed, by email or [Slack](https://arcmira.com/docs/monitors#delivery), or use a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan.
+Follow 2 names and get up to 24 alerts a month on a free account, if you use all 600 monthly credits for alerts. Each alert uses 25 credits once per occurrence, regardless of delivery channels or recipients. Get alerts as new mentions are analyzed, by email or [Slack](https://arcmira.com/docs/monitors#delivery), or use a [webhook](https://arcmira.com/docs/monitors#verify-webhooks) on a paid plan.
 
 Follow your company or a competitor in newly analyzed YouTube videos and podcasts. Replace `PlanetScale` and `you@example.com` below. External email recipients must confirm before delivery.
 
@@ -202,7 +202,7 @@ Setup detects 20 coding agents, including Claude Code, Codex, Grok Build (Cursor
 
 ## Reference
 
-- [SDK guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md): typed errors, pagination, Premium polling, client options, and the CLI.
+- [SDK guide](https://github.com/arcmira/arcmira/blob/master/GUIDE.md): typed errors, pagination, Arcmira transcript polling, client options, and the CLI.
 - [Method reference](https://github.com/arcmira/arcmira/blob/master/reference.md): request and response types for every method.
 - [Python SDK](https://github.com/arcmira/python).
 - [Release notes](https://github.com/arcmira/arcmira/blob/master/CHANGELOG.md).

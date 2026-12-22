@@ -17,7 +17,7 @@ export interface TranscriptSearchChunk {
     video_title?: (string | null) | undefined;
     /** Speaker names identified on this slice, when known. */
     speakers?: string[] | undefined;
-    /** Transcript source class: arcmira_premium, creator_captions, or third_party_quick. */
+    /** Transcript source class: arcmira, creator_captions, or third_party_quick. */
     source: string | null;
     /** Human label for source. */
     source_label?: (string | null) | undefined;
@@ -33,9 +33,9 @@ export interface TranscriptSearchChunk {
     watch_url: string;
     /** A ready citation line: title, clock, channel, date. The clock is the second watch_url opens at. */
     cite_line?: (string | null) | undefined;
-    /** Retrieval score. Higher is a closer match. Not comparable across calls. */
+    /** Retrieval score. Higher is a closer match. Not comparable across calls. 0 in a browse without q, which ranks newest first. */
     score: number;
-    /** How the passage holds q, ignoring case and punctuation: phrase holds every word of q in order, all_words holds each content word somewhere, partial holds only some. Passages holding the phrase or every word rank first. When no chunk is a phrase match, note says so. */
+    /** How the passage holds q, ignoring case and punctuation: phrase holds every word of q in order, all_words holds each content word somewhere, partial holds only some. A browse without q has no word to miss, so every passage is phrase. Passages holding the phrase or every word rank first. When no chunk is a phrase match, note says so. */
     match: TranscriptSearchChunk.Match;
     /** Entities the passage is tagged about (excerpt pins, exact-name mentions, ad verdicts). Present on passages served from the spoken index. */
     about?: Arcmira.NamedEntityRef[] | undefined;
@@ -44,7 +44,7 @@ export interface TranscriptSearchChunk {
 }
 
 export namespace TranscriptSearchChunk {
-    /** How the passage holds q, ignoring case and punctuation: phrase holds every word of q in order, all_words holds each content word somewhere, partial holds only some. Passages holding the phrase or every word rank first. When no chunk is a phrase match, note says so. */
+    /** How the passage holds q, ignoring case and punctuation: phrase holds every word of q in order, all_words holds each content word somewhere, partial holds only some. A browse without q has no word to miss, so every passage is phrase. Passages holding the phrase or every word rank first. When no chunk is a phrase match, note says so. */
     export const Match = {
         Phrase: "phrase",
         AllWords: "all_words",

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 METHODS = {'get', 'put', 'post', 'patch', 'delete'}
 # Account bootstrap and the document itself are not SDK calls.
 EXCLUDED = {'get_openapi_document', 'create_signup', 'verify_signup'}
-# The product noun is transcripts, so the Job a Premium read returns is a TranscriptJob.
+# The product noun is transcripts, so the Job an Arcmira transcript read returns is a TranscriptJob.
 TYPE_NAMES = {
     'TranscriptionJob': 'TranscriptJob',
     'TranscriptionListResponse': 'TranscriptRequestListResponse',
@@ -34,8 +34,8 @@ def resolve(document, schema):
 
 def collection(document, schema):
     props = resolve(document, schema).get('properties', {})
-    arrays = [key for key, value in props.items() if resolve(document, value).get('type') == 'array']
-    if len(arrays) != 1 or arrays[0] not in COLLECTIONS:
+    arrays = [key for key, value in props.items() if key in COLLECTIONS and resolve(document, value).get('type') == 'array']
+    if len(arrays) != 1:
         raise ValueError(f'Unknown or ambiguous cursor collection: {arrays}')
     return arrays[0]
 

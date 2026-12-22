@@ -2,7 +2,7 @@
 
 Generated from `fern/openapi.json` and the public SDK overlay. Run `python3 scripts/build-reference.py`.
 
-Transcript reads return `state: ready` (200) or `state: pending` (202). A Premium read of a video not transcribed yet starts transcribing it, using credits from the account's plan and then its on-demand budget; on `pending`, read again after `Retry-After`. Repeated reads join the same job and never use credits twice. TypeScript uses `.withRawResponse()` for HTTP status and headers. Python uses `.with_raw_response`.
+Transcript reads return `state: ready` (200) or `state: pending` (202). Omitting `quality` serves an indexed Arcmira transcript automatically and falls back to YouTube captions on unindexed videos without starting an async job. An explicit `quality: "arcmira"` read of a video not transcribed yet starts transcribing it, using credits from the account's plan and then its on-demand budget; on `pending`, read again after `Retry-After`. Repeated reads join the same job and never use credits twice. TypeScript uses `.withRawResponse()` for HTTP status and headers. Python uses `.with_raw_response`.
 
 Reads take ids: `entity_id` (`ent_N`) and `channel_id` (`UC` plus 22 characters). Resolve a name with `entities.resolve` first. Dated reads take `after` (inclusive) and `before` (exclusive).
 
@@ -74,7 +74,7 @@ Find where a person, company, product, or topic is mentioned in indexed videos a
 
 `GET /v1/recommendations`
 
-Cursor-paginated commercial mentions (sponsored, organic and neutral mentions) filtered by entity (entity_id is required; resolve a name first with GET /v1/entities/resolve, or the call answers 400 id_required naming the parameter), channel (channel_id), class, confidence, and publication window [after, before). The signed continuation binds the route, filters, caller and visibility; invalid or old cursors return invalid_cursor. A first-page ID fence excludes later insertions, including old-date backfills. Edits and deletions to existing recommendations remain live. Requires a Pro+ plan. Positions are start_seconds and end_seconds (integer seconds).
+Which shows a brand sponsors, and which recommend or mention it. entity_id is required; resolve a name first with GET /v1/entities/resolve, or the call answers 400 id_required naming the parameter. On a plan below Pro+, it returns the brand's total shows and ad reads and up to 3 of its top shows by ad-read count in shows, each with one receipt: the newest ad read the plan can open, with start_seconds and a timestamped watch_url. Over MCP this is arcmira.recommendations(entityId) through arcmira_execute_read. On Pro+, cursor-paginated commercial mentions (sponsored, organic and neutral mentions) filtered by entity, channel (channel_id), class, confidence, and publication window [after, before). The signed continuation binds the route, filters, caller and visibility; invalid or old cursors return invalid_cursor. A first-page ID fence excludes later insertions, including old-date backfills. Edits and deletions to existing recommendations remain live. Positions are start_seconds and end_seconds (integer seconds). Below Pro+, recommendations is empty, meta.total and meta.ad_reads are the full counts, ties order by show name in code order, then channel id, and access says how many shows and ad reads the slice left out. Below Pro+, a brand can also return its totals with fewer than three shows, or none: shows is shorter or empty, and access says how many shows and ad reads Pro+ lists. On such a plan cursor, after, before, channel_id, class other than sponsored, min_confidence and include_disputed are refused, and the unlock names Pro+.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -123,7 +123,7 @@ Returns the submission (id, type, query, notes, created_at) plus its corrections
 
 `GET /v1/channels/{channel_id}/sponsors`
 
-Rollup of recurring sponsors for a YouTube channel, ordered by ad read count. On a Pro+ plan the full list is served and min_ad_reads (default 3), status, and limit apply. Every other plan receives the free slice an anonymous visitor sees on arcmira.com, with meta.total naming the true count and access naming the gate; passing min_ad_reads, status, or limit on such a plan is refused with filter_requires_paid. Pass src=mcp-tool only from the Arcmira MCP server.
+Who sponsors a YouTube show: its recurring sponsors, ordered by ad-read count. On a plan below Pro+, it returns the show's total sponsors and ad reads and its top 3 sponsors by ad-read count, each with one receipt: the newest ad read the plan can open, with start_seconds and a timestamped watch_url. Over MCP this is arcmira.sponsors(channelId) through arcmira_execute_read. The top 3 are the three the channel's sponsors page on arcmira.com names; ties order by name in code order, then entity id. meta.total and meta.ad_reads are the full counts, and access says how many sponsors and ad reads the slice left out. Below Pro+, a show can also return its totals with no rows: sponsors is empty, and access says how many sponsors and ad reads Pro+ lists. On Pro+ the full list is served and min_ad_reads (default 3), status, and limit apply. Passing min_ad_reads, status, or limit below Pro+ is refused with filter_requires_paid. Pass src=mcp-tool only from the Arcmira MCP server.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Rollup of recurring sponsors for a YouTube channel, ordered by ad read count. On
 
 `GET /v1/search`
 
-Search indexed YouTube and podcast transcripts for passages matching a word or phrase. Returns passage text, source metadata, publication dates, and timestamped watch links. Narrow to passages about an entity with `about`, or passages where a person speaks with `by`. Scope with `channel_ids` (or `channel`) and `entity_ids` (a person id filters to that person's appearances). Filter to sponsored, organic or mention passages with `kind`. Every filter takes ids, never names: resolve a name first with GET /v1/entities/resolve, or the call answers 400 id_required naming the parameter. Results carry names beside ids (filters.about, filters.by, chunk about and speakers_by). Use one topic per call. Search results include text on every plan within the plan's publication-date window. Explicitly requesting source=arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid. An after later than the plan's freshness gate is refused with freshness_requires_paid rather than widened. A window the gate cut carries freshness (delay_days, served_through), unlock, and a note that says where results on this plan stop. Uses 4 credits per chunk returned past the first 5. Every gate is a typed error whose error.unlock.url names the plan that lifts it; pass src=mcp-tool only from the Arcmira MCP server.
+Search indexed YouTube and podcast transcripts for passages matching a word or phrase. Returns passage text, source metadata, publication dates, and timestamped watch links. Narrow to passages about an entity with `about`, or passages where a person speaks with `by`. Scope with `channel_ids` (or `channel`) and `entity_ids` (a person id filters to that person's appearances). Filter to sponsored, organic or mention passages with `kind`. Every filter takes ids, never names: resolve a name first with GET /v1/entities/resolve, or the call answers 400 id_required naming the parameter. Results carry names beside ids (filters.about, filters.by, chunk about and speakers_by). Use one topic per call. Search results include text on every plan within the plan's publication-date window. Explicitly requesting source=arcmira on a plan without Arcmira transcript search filtering is refused with filter_requires_paid. An after later than the plan's freshness gate is refused with freshness_requires_paid rather than widened. A window the gate cut carries freshness (delay_days, served_through), unlock, and a note that says where results on this plan stop. Uses 4 credits per chunk returned past the first 5. Every gate is a typed error whose error.unlock.url names the plan that lifts it; pass src=mcp-tool only from the Arcmira MCP server.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -151,6 +151,7 @@ Search indexed YouTube and podcast transcripts for passages matching a word or p
 | `before` | query | no | string |
 | `source` | query | no | string |
 | `limit` | query | no | integer 1..20 |
+| `fields` | query | no | string |
 
 ## entities.momentum
 
@@ -177,7 +178,7 @@ How many videos of a YouTube channel are searchable, the newest publish date amo
 
 `GET /v1/channels/{channel_id}/videos`
 
-The indexed videos of a YouTube channel, newest first, each with its video_id, title, publish date, duration, view count, and watch_url on arcmira.com. Pass next_cursor as cursor to continue. The signed token binds the route, filters, caller and visibility; invalid or old tokens return invalid_cursor. A first-page media ID fence excludes later insertions, including old-date backfills; edits and deletions to existing videos remain live. Call it for the latest or most recent episode of a show, or to list what a show published in a window, then pass a video_id to GET /v1/mentions/counts video_ids for what that episode mentions or to GET /v1/transcripts/{video_id} to read it. indexed_through is the newest date we hold for the channel. An empty list means nothing is indexed; this route cannot add a channel. Uses 4 credits per video returned past the first 5. Every gate is a typed error whose error.unlock.url names the plan that lifts it; pass src=mcp-tool only from the Arcmira MCP server.
+The indexed videos of a YouTube channel, newest first, each with its video_id, title, publish date, duration, view count, and watch_url on arcmira.com. Pass next_cursor as cursor to continue. The signed token binds the route, filters, caller and visibility; invalid or old tokens return invalid_cursor. A first-page media ID fence excludes later insertions, including old-date backfills; edits and deletions to existing videos remain live. Call it for the latest or most recent episode of a show, or to list what a show published in a window, then pass a video_id to GET /v1/mentions/counts video_ids for what that episode mentions or to GET /v1/transcripts/{video_id} to read it. indexed_through is the newest date we hold for the channel. An empty list means nothing is indexed for the channel. A request to add it can be sent with feedback (category missing, with the YouTube channel id, handle or URL in the note); the requester gets an email when it is added. Uses 4 credits per video returned past the first 5. Every gate is a typed error whose error.unlock.url names the plan that lifts it; pass src=mcp-tool only from the Arcmira MCP server.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -214,7 +215,7 @@ All monitors for the account with tracker counts, alert counts for the current c
 
 `POST /v1/monitors`
 
-Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook delivery and returns the signing secret (monitor.webhook_secret) in this response. Store it securely. A retry with the original Idempotency-Key recovers the same secret for up to 24 hours while it remains the current secret or the valid previous secret. An expired or displaced secret returns 409 idempotency_result_expired without rotating again. Reads do not expose the secret. All subsequent reads expose only webhook_secret_set and webhook_secret_hint. Creating monitors and trackers is free. Each alert uses 25 credits once, however many channels and recipients deliver it: credits from your plan, then your on-demand budget. When the account is out of credits, alerts wait instead of sending.
+Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook delivery and returns the signing secret (monitor.webhook_secret) in this response. Store it securely. A retry with the original Idempotency-Key recovers the same secret for up to 24 hours while it remains the current secret or the valid previous secret. An expired or displaced secret returns 409 idempotency_result_expired without rotating again. Reads do not expose the secret. All subsequent reads expose only webhook_secret_set and webhook_secret_hint. Creating monitors and trackers is free. Each alert uses 25 credits once, however many channels and recipients deliver it: credits from your plan, then your on-demand budget. When the account is out of credits, alerts wait instead of sending. A create that sends none of notify_emails, notify_slack, notify_webhook, webhook_url, slack_integration_id or slack_channel_id emails alerts to the caller's own verified address and names it in default_destination. Send notify_emails: [] to create a monitor with no destination; its alerts are then read with GET /v1/monitors/{id}/alerts, and the message says so.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -224,11 +225,14 @@ Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook
 | `notify_frequency` | body | no | string |
 | `digest_day` | body | no | string |
 | `digest_time` | body | no | string |
+| `digest_interval_unit` | body | no | string |
+| `digest_interval_value` | body | no | object |
 | `notify_webhook` | body | no | boolean |
 | `webhook_url` | body | no | string |
 | `notify_slack` | body | no | boolean |
 | `slack_integration_id` | body | no | string |
 | `slack_channel_id` | body | no | string |
+| `trackers_needed` | body | no | integer 1..90 |
 
 ## monitors.update
 
@@ -245,6 +249,8 @@ A PATCH that newly enables webhook signing (turns notify_webhook on, or sets a w
 | `notify_frequency` | body | no | string |
 | `digest_day` | body | no | string |
 | `digest_time` | body | no | string |
+| `digest_interval_unit` | body | no | string |
+| `digest_interval_value` | body | no | object |
 | `notify_webhook` | body | no | boolean |
 | `webhook_url` | body | no | string |
 | `notify_slack` | body | no | boolean |
@@ -307,6 +313,17 @@ The newest limit alert deliveries for the monitor (default 25, at most 100), as 
 | `id` | path | yes | string |
 | `limit` | query | no | integer 1..100 |
 
+## alerts.list
+
+`GET /v1/alerts`
+
+The account's delivered alerts across every monitor, newest first, sent after since (default 7 days ago). An alert is a tracker matching in one episode: it counts once, whatever its cadence (realtime, hourly or daily) and however many channels and recipients carried it. Each names its monitor, tracker, episode (video_id) and, when an instant delivery recorded them, the mentions (mention_ids). After a read, agent answers stop announcing the alerts it returned. Requires a user-scoped key.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `since` | query | no | string |
+| `limit` | query | no | integer 1..100 |
+
 ## monitors.entities.add
 
 `POST /v1/monitors/{id}/entities`
@@ -320,6 +337,101 @@ Follows each entity ({ entity_ids: ["ent_..."] }) and each exact name ({ names: 
 | `entity_ids` | body | no | string[] |
 | `names` | body | no | object[] |
 | `person_match_mode` | body | no | string |
+
+## monitors.rules.add
+
+`POST /v1/monitors/{id}/rules`
+
+Creates a rule in the monitor ({ rule, name? }) and returns its tracker (kind: filter), the rule as stored, its plain sentence and the plan it needs. Supports index-wide entity-type rules ({ types: ["organization", "person", "product"] } with or without a show row), market maps up to 100 entity ids ({ names: [...] }), verified per-line stance conditions (tone: positive=endorsement, negative=critical, neutral=neutral), paid vs organic conditions, and novelty or velocity triggers (episode_count, episodes_in_window). When an analyzed episode matches, the monitor gets one alert for the episode listing every name that matched, charged as one alert; a webhook receives event rule_match with deterministic per-match entity, tone/stance, paid flag, verbatim quote, context, speaker, and timestamped Arcmira and YouTube watch URLs. For webhook-only delivery with no email or Slack noise, create the monitor with notify_emails: [], notify_slack: false, notify_webhook: true, webhook_url. A show is sent as ent_... or as a YouTube channel id (UC...), stored as ent_.... Every rule needs Pro (a Pro trial counts), and a rule on ad reads (ad_read in a kind row) needs Pro+ because its alerts name sponsors; otherwise 403 feature_not_available with unlock.url. To follow names on any plan, add them to the monitor with POST /v1/monitors/{id}/entities. An ad read matches when a sponsor surface would show it, and an episode_count row on ad reads alone is the new sponsor rule: { field: "episode_count", op: "eq", value: 1, across: "show" } fires on a brand's first ad read on a show. A rule counts as one tracker against the plan. Pause, rename and delete it with PATCH and DELETE /v1/trackers/{id}; the rule itself cannot be edited. Requires the monitors:write and trackers:write scopes.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+| `Idempotency-Key` | header | no | string |
+| `rule` | body | yes | object |
+| `name` | body | no | string |
+
+## lists.list
+
+`GET /v1/lists`
+
+Every list of shows on the account, oldest first, with its shows. A monitor rule points to a list with the show row { field: "show", op: "in_list", value: "lst_..." }. Single page, no pagination.
+
+## lists.create
+
+`POST /v1/lists`
+
+Creates a list ({ name, entity_ids }) or copies a template ({ from_template, name? }; GET /v1/lists/templates names them). A list holds at most 50 shows, each sent as ent_... or a YouTube channel id (UC...) and stored as the show's ent_ id. Every plan may create and edit lists; a rule that points to one needs Pro, as any rule with a show row does. Requires the monitors:write scope.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `Idempotency-Key` | header | no | string |
+| `name` | body | no | string |
+| `entity_ids` | body | no | string[] |
+| `from_template` | body | no | string |
+
+## lists.templates.list
+
+`GET /v1/lists/templates`
+
+Ready-made lists of shows to copy with POST /v1/lists { from_template: id }. A copy is the account's own list to edit. Single page, no pagination.
+
+## lists.get
+
+`GET /v1/lists/{id}`
+
+Get a list of shows
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+
+## lists.rename
+
+`PATCH /v1/lists/{id}`
+
+Rules that point to the list name it in their next alert. Requires the monitors:write scope.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+| `Idempotency-Key` | header | no | string |
+| `name` | body | yes | string |
+
+## lists.delete
+
+`DELETE /v1/lists/{id}`
+
+Deletes the list and its shows. While a monitor filter points to the list it stays, and the answer is 409 list_in_use naming each filter. Requires the monitors:write scope.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+| `Idempotency-Key` | header | no | string |
+
+## lists.items.add
+
+`POST /v1/lists/{id}/items`
+
+Adds 1 to 50 shows ({ entity_ids }). A show already on the list stays as it is. A list holds at most 50 shows; past that the answer is 400 list_limit_reached and nothing is added. Filters that point to the list take the change from the next episode. Requires the monitors:write scope.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+| `Idempotency-Key` | header | no | string |
+| `entity_ids` | body | yes | string[] |
+
+## lists.items.remove
+
+`DELETE /v1/lists/{id}/items/{entity_id}`
+
+Removing a show the list does not hold changes nothing and answers the list. Filters that point to the list take the change from the next episode. Requires the monitors:write scope.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `id` | path | yes | string |
+| `entity_id` | path | yes | string |
+| `Idempotency-Key` | header | no | string |
 
 ## integrations.slack.list
 
@@ -374,7 +486,7 @@ The newest limit alert deliveries for the tracker (default 25, at most 100), as 
 
 `GET /v1/transcripts/{video_id}`
 
-Caption reads use 4 credits per started 15 minutes. quality=premium is one read. An owned transcript answers 200 ready at no charge. Otherwise this call starts a Premium transcript of the whole video, 300 credits per started 15 minutes, using credits from the account's plan first and then the account's on-demand budget up to its limit, and answers 202 pending with the job and Retry-After until the transcript is ready. Read again after Retry-After; repeated reads join the same job and never charge twice. When the last Premium transcript for the video failed, the read answers 200 state failed with the job and last_attempt and charges nothing; retry=true starts a new one. When the plan or the budget blocks, 403 paid_plan_required (with unlock) or 402 quota_exceeded or spend_limit_exceeded carries the price in quote and the limit it met in limit, and nothing is charged. A default-premium account with nothing owned reads captions with a note. On captions, start and end set the billed window: 4 credits per started 15 minutes of end minus start. On Premium they only trim the returned content, and the charge is the whole video. language selects caption tracks, timestamps=false returns paragraphs. Premium lines carry speaker and index, and the body carries speakers and revision. language picks the language: language= returns the base transcript (base_language), and a language the transcript is not in returns it translated, line for line with the same timestamps and speakers. Captions offer only the languages YouTube makes available for the video (translation_languages), billed as a caption read; any other language is Premium: an owned Premium transcript in another language costs the Premium rate once per account and language.
+Returns a speaker-labeled Arcmira transcript (22.4:1 proper-noun accuracy vs YouTube auto-captions, 95% named speakers) by default on indexed videos, or raw YouTube captions (quality=youtube, no speaker labels, misspells ~1 in 5 proper names, 5 credits per started 5 minutes windowed). Arcmira transcripts use 10 credits per started 5 minutes of the whole video once per account (5 on Ultra's first 1,000 hours each UTC month, 0 on repeat reads), using credits from your plan first and then your on-demand budget (Free accounts with verified non-disposable email also receive a one-time complimentary overshoot up to 6 hours). When quality is omitted, indexed videos serve Arcmira immediately and unindexed videos fall back immediately to YouTube captions with a note naming quality=arcmira and zero async job. Explicit quality=arcmira on an unindexed video starts on-demand transcription and answers 202 pending with the job and Retry-After until ready; repeated reads join the same job and never charge twice. When the last Arcmira job for the video failed, the read answers 200 state failed with job and last_attempt and charges nothing; retry=true starts a new one. When the plan or budget blocks, 402 quota_exceeded or spend_limit_exceeded carries the price in quote and the limit in limit, and nothing is charged. On YouTube captions, start and end set the billed window (5 credits per started 5 minutes of end minus start); on Arcmira they trim the returned content while the unlock covers the whole video. language selects caption tracks or translates line for line with matching timestamps and speakers; timestamps=false returns paragraphs. Arcmira lines carry speaker and index, and the body carries speakers and revision. YouTube captions offer only the languages YouTube makes available for the video (translation_languages); an owned Arcmira transcript in another language uses the Arcmira rate once per account and language.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -384,6 +496,8 @@ Caption reads use 4 credits per started 15 minutes. quality=premium is one read.
 | `timestamps` | query | no | boolean |
 | `start` | query | no | number or null 0.. |
 | `end` | query | no | number or null 0.. |
+| `max_chars` | query | no | integer 1000..100000 |
+| `fields` | query | no | string |
 | `retry` | query | no | boolean |
 | `refresh` | query | no | boolean |
 
@@ -391,7 +505,7 @@ Caption reads use 4 credits per started 15 minutes. quality=premium is one read.
 
 `GET /v1/transcripts/{video_id}/quote`
 
-Optional free quote: what a Premium read of this video would use right now, as credits (charge; quote.rows restates it in rows, and a row is 4 credits), where the credits would come from, and max_on_demand_cents, the on-demand budget the read would need beyond the plan's credits within the account limit. It does not reserve credits or budget and does not start a transcript. A video with no known duration, or one past the 12 hour cap, answers 400 invalid_query with param video_id.
+Optional free quote: what an Arcmira transcript read of this video would use right now, as credits (charge; quote.rows restates it in rows, and a row is 4 credits), where the credits would come from, and max_on_demand_cents, the on-demand budget the read would need beyond the plan's credits within the account limit. It does not reserve credits or budget and does not start a transcript. A video with no known duration, or one past the 12 hour cap, answers 400 invalid_query with param video_id.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
@@ -401,11 +515,40 @@ Optional free quote: what a Premium read of this video would use right now, as c
 
 `GET /v1/transcriptions`
 
-Your transcription requests in descending creation time and id order. limit defaults to 20 and accepts 1–100. Follow next_cursor with the same video_id, limit and credential; has_more is false and next_cursor is null on the last page. A traversal excludes requests inserted after its first page. Each entry is a Premium transcript job with its processing and billing state, a `status_url` for the Premium transcript GET, and a `title` field (the video title, null when unknown). The scheduled reconciler advances requests; reading this list never dispatches work or changes billing. In-flight entries carry `eta_seconds` and `next_poll_seconds`.
+Your transcription requests in descending creation time and id order. limit defaults to 20 and accepts 1–100. Follow next_cursor with the same video_id, limit and credential; has_more is false and next_cursor is null on the last page. A traversal excludes requests inserted after its first page. Each entry is an Arcmira transcript job with its processing and billing state, a `status_url` for the Arcmira transcript GET, and a `title` field (the video title, null when unknown). The scheduled reconciler advances requests; reading this list never dispatches work or changes billing. In-flight entries carry `eta_seconds` and `next_poll_seconds`.
 
 | Field | Location | Required | Type |
 |---|---|---|---|
 | `video_id` | query | no | string |
 | `limit` | query | no | integer 1..100 |
 | `cursor` | query | no | string |
+
+## ingest.quote
+
+`POST /v1/ingest/quote`
+
+Free quote for indexing up to 50 direct YouTube videos (videos[]) or up to 25 channels across 1 to 12 UTC date ranges (at most 100 channel-date slices and 500 discovered videos per request). Dates accept YYYY-MM-DD (midnight UTC) or ISO-8601 UTC timestamps ending in Z. Every non-owned billable video is quoted at the flat rate: 10 credits per started 5-minute block for quality=arcmira (speaker-labeled, 22.4:1 proper-noun accuracy vs YouTube auto-captions), or 5 credits per started 5-minute block for quality=youtube (raw YouTube captions), using credits from your plan first and then your on-demand budget. Videos already in Arcmira finish sooner (reflected only in eta_seconds) and never change the flat rate or reveal catalog holdings. Already-owned videos cost 0 credits. When a channel range is too far back to scan in one quote, scan_incomplete is true and confirmable is false with reason range_too_deep — pass specific video IDs (up to 50) or use ranges closer to today. When the whole batch exceeds available credits, fits_in_plan returns the newest videos that fit so you can confirm with mode "fits_in_plan".
+
+## ingest.jobs.create
+
+`POST /v1/ingest/jobs`
+
+Confirms a signed quote from POST /v1/ingest/quote, atomically reserves credits from your plan first and then your on-demand budget with zero batch overshoot, and enqueues the selected videos. Requires an Idempotency-Key header: repeating the same key and quote_id replays the stored confirmation with replayed: true and Idempotency-Replayed: true; reusing a key with a different quote_id returns 409 idempotency_key_reused; confirming an already-confirmed quote under a new key returns 409 quote_already_confirmed with details.job_id. Send mode "all" (default) for the full quoted batch, or mode "fits_in_plan" to run only the newest videos that fit your plan and on-demand budget. Returns 409 quote_range_too_deep if any channel slice was too far back to scan in one quote, 409 quote_expired if the quote expired, and 409 quote_stale if your live balance dropped after quoting (request a new quote). Terminally unavailable videos are refunded automatically.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `Idempotency-Key` | header | no | string |
+| `quote_id` | body | yes | string |
+| `quote_token` | body | yes | string |
+| `mode` | body | no | string |
+
+## ingest.jobs.get
+
+`GET /v1/ingest/jobs/{job_id}`
+
+Returns the current job state (reserved, enqueued, running, complete, partial, failed_terminal), credit accounting (reserved, settled and released credits), and per-video status rows. Completed videos carry transcript_url; terminally failed videos carry a closed terminal_reason (video_unavailable, live_or_upcoming, over_12_hours or temporary_failure) and their reserved credits are refunded once. Free; uses no credits.
+
+| Field | Location | Required | Type |
+|---|---|---|---|
+| `job_id` | path | yes | string |
 

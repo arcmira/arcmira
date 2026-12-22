@@ -63,6 +63,7 @@ type OptionSpec = {
     int?: [number, number];
     number?: true;
     oneOf?: readonly string[];
+    aliases?: Record<string, string>;
     date?: true;
     reserved?: true;
 };
@@ -125,9 +126,36 @@ const RESERVED: Record<string, string> = {
 
 /** Commands earlier versions had, each with what replaces it. */
 const RETIRED: Record<string, string> = {
-    "transcripts request": "a Premium read now starts the transcription itself: arcmira transcripts get <video> --quality premium",
-    "transcripts status": "read the transcript again: arcmira transcripts get <video> --quality premium answers the job while it runs",
+    "transcripts request": "an Arcmira read now starts the transcription itself: arcmira transcripts get <video> --quality arcmira",
+    "transcripts status": "read the transcript again: arcmira transcripts get <video> --quality arcmira answers the job while it runs",
 };
+
+function normalizeTranscriptQuality(value: string | undefined): Arcmira.GetTranscriptsRequestQuality | undefined {
+    switch (value) {
+        case "arcmira":
+        case "premium":
+            return "arcmira";
+        case "youtube":
+        case "captions":
+            return "youtube";
+        default:
+            return undefined;
+    }
+}
+
+function normalizeTranscriptSource(value: string | undefined): Arcmira.SearchTranscriptsRequestSource | undefined {
+    switch (value) {
+        case "arcmira":
+        case "arcmira_premium":
+            return "arcmira";
+        case "creator_captions":
+            return "creator_captions";
+        case "third_party_quick":
+            return "third_party_quick";
+        default:
+            return undefined;
+    }
+}
 
 class UsageError extends Error {
     /** oneLine: the message is the whole answer (a pointer elsewhere), so no hint or help line follows it. */
@@ -276,8 +304,8 @@ function apiRequest(positionals: string[], v: Values) {
 function collectionPage(value: unknown): { body: Record<string, unknown>; key: string; rows: unknown[]; cursor: string | null } {
     if (typeof value !== "object" || value === null) throw new UsageError("Pagination requires a JSON object", "invalid_page");
     const entries = Object.entries(value);
-    const arrays = entries.filter(([, field]) => Array.isArray(field));
-    if (arrays.length !== 1 || !["mentions", "recommendations", "alerts", "episodes", "requests"].includes(arrays[0][0]))
+    const arrays = entries.filter(([key, field]) => Array.isArray(field) && ["mentions", "recommendations", "alerts", "episodes", "requests"].includes(key));
+    if (arrays.length !== 1)
         throw new UsageError("Unknown or ambiguous pagination collection", "invalid_page");
     const [key, rows] = arrays[0];
     const body = Object.fromEntries(entries);
@@ -426,7 +454,7 @@ const windowCut = (window: Arcmira.PublicationWindow, sent: string | undefined):
 const FOLLOW_TYPES = ["person", "organization", "org", "product", "topic", "channel"] as const;
 const PERSON_MATCH_MODES = ["mentions", "appearances", "both"] as const;
 const monitorOptions: Record<string, OptionSpec> = {
-    frequency: { type: "string", short: "f", oneOf: ["realtime", "hourly", "daily"], help: "realtime (each alert as it happens), hourly or daily (a digest)." },
+    frequency: { type: "string", short: "f", oneOf: ["realtime", "hourly", "daily", "weekly"], help: "realtime (each alert as it happens), hourly, daily or weekly (a digest)." },
     email: { type: "string", multiple: true, help: "Send alerts to this address. Repeat for more; replaces the list on update." },
     "webhook-url": { type: "string", help: "POST alerts to this HTTPS URL. The signing secret prints once." },
     "slack-integration": { type: "string", help: "Slack workspace id from arcmira integrations slack." },
@@ -992,7 +1020,7 @@ const COMMANDS: Record<string, Command> = {
         section: "data",
         operations: ["search"],
         summary: "Search spoken transcript passages for one topic or phrase, or browse newest passages by speaker, entity, or channel.",
-        usage: "search [query] [--channel UC...] [--about ent_...] [--by ent_...] [--entity ent_...] [--kind sponsored|organic|mention] [--source S] [--after DATE] [--before DATE] [--limit N]",
+        usage: "search [query] [--channel UC...] [--about ent_...] [--by ent_...] [--entity ent_...] [--kind sponsored|organic|mention] [--source S] [--fields full|compact] [--after DATE] [--before DATE] [--limit N]",
         examples: [
             'arcmira search "agent payments" --limit 3',
             'arcmira search "corporate cards" --about ent_14 --kind sponsored',
@@ -1006,7 +1034,13 @@ const COMMANDS: Record<string, Command> = {
             about: { type: "string", multiple: true, help: "Passages about this entity, by ent_ id. Repeat for up to 8." },
             by: { type: "string", multiple: true, help: "Passages spoken by this person, by ent_ id. Repeat for up to 8." },
             kind: { type: "string", multiple: true, oneOf: ["sponsored", "organic", "mention"], help: "Passage class: sponsored, organic or mention. Repeat to combine." },
-            source: { type: "string", oneOf: ["arcmira_premium", "creator_captions", "third_party_quick"], help: "arcmira_premium, creator_captions or third_party_quick." },
+            source: {
+                type: "string",
+                oneOf: ["arcmira", "creator_captions", "third_party_quick"],
+                aliases: { arcmira_premium: "arcmira" },
+                help: "arcmira, creator_captions or third_party_quick.",
+            },
+            fields: { type: "string", oneOf: ["full", "compact"], help: "full (default) or compact (omits redundant citation/label fields)." },
             ...dateOptions,
             ...limit(20, "Passages to return, 1 to 20. Default 5."),
         },
@@ -1018,7 +1052,8 @@ const COMMANDS: Record<string, Command> = {
                 about: many(v.about).join(",") || undefined,
                 by: many(v.by).join(",") || undefined,
                 kind: many(v.kind).join(",") || undefined,
-                source: str(v.source) as Arcmira.SearchTranscriptsRequestSource | undefined,
+                source: normalizeTranscriptSource(str(v.source)),
+                fields: str(v.fields) as Arcmira.SearchTranscriptsRequestFields | undefined,
                 after: str(v.after),
                 before: str(v.before),
                 limit: num(v.limit),
@@ -1246,44 +1281,49 @@ const COMMANDS: Record<string, Command> = {
         section: "data",
         operations: ["get_transcript"],
         summary: "Full transcript of one YouTube video from its URL or id.",
-        usage: "transcripts get <video-url-or-id> [--quality captions|premium] [--retry] [--language de,en] [--paragraphs] [--start S --end S]",
+        usage: "transcripts get <video-url-or-id> [--quality arcmira|youtube] [--retry] [--language de,en] [--paragraphs] [--start S --end S] [--max-chars N] [--fields full|compact]",
         examples: [
             "arcmira transcripts get https://www.youtube.com/watch?v=CusJwCsDHHM --start 0 --end 120",
             "arcmira transcript CusJwCsDHHM --json | jq -r '.lines[].text'",
-            "arcmira transcripts get CusJwCsDHHM --quality premium --json | jq -r '.lines[].text'",
+            "arcmira transcripts get CusJwCsDHHM --quality arcmira --json | jq -r '.lines[].text'",
         ],
         positionals: "one",
         options: {
             quality: {
                 type: "string",
-                oneOf: ["captions", "premium"],
-                help: "captions (default) or premium, Arcmira's diarized transcript on paid plans. A premium read of a video not transcribed yet uses credits from your plan, then your on-demand budget, and exits 4 while it transcribes.",
+                oneOf: ["arcmira", "youtube"],
+                aliases: { premium: "arcmira", captions: "youtube" },
+                help: "arcmira (speaker-labeled, 22.4:1 proper-noun accuracy, 95% named speakers; 10 credits/started 5 min once per account, 5 on Ultra first 1,000h/mo) or youtube (YouTube captions; 5 credits/started 5 min of the requested window). Omit to serve an indexed Arcmira transcript automatically and fall back to YouTube captions if unindexed. Explicit arcmira on an unindexed video starts on-demand transcription using credits from your plan, then your on-demand budget, and exits 4 while pending.",
             },
-            language: { type: "string", short: "l", help: "Caption language priority list, like de,en." },
+            language: { type: "string", short: "l", help: "Language code or comma-separated priority list, like de,en." },
             paragraphs: { type: "boolean", help: "Paragraphs for reading instead of timestamped lines." },
             start: { type: "string", number: true, help: "Window start in seconds." },
             end: { type: "string", number: true, help: "Window end in seconds." },
-            retry: { type: "boolean", help: "Premium only. Transcribe again after the last attempt failed; this uses credits again." },
+            "max-chars": { type: "string", int: [1000, 100000], help: "Character budget (1000 to 100000) for server-side transcript pagination." },
+            fields: { type: "string", oneOf: ["full", "compact"], help: "full (default) or compact (omits language catalogs)." },
+            retry: { type: "boolean", help: "Arcmira transcripts only. Transcribe again after the last attempt failed; this uses credits again." },
         },
         run: ({ client, positionals: [video], values: v }) =>
             client.transcripts.get({
                 video_id: videoIdOf(video),
-                quality: str(v.quality) as Arcmira.GetTranscriptsRequestQuality | undefined,
+                quality: normalizeTranscriptQuality(str(v.quality)),
                 language: str(v.language),
                 timestamps: v.paragraphs ? false : undefined,
                 start: num(v.start),
                 end: num(v.end),
+                max_chars: num(v["max-chars"]),
+                fields: str(v.fields) as Arcmira.GetTranscriptsRequestFields | undefined,
                 retry: v.retry ? true : undefined,
             }),
         exitCode: (r: Arcmira.TranscriptResult) => {
             if (r.state === "ready") return 0;
             if (r.state === "failed") {
                 const next = r.last_attempt.status === "refund_pending" ? "Its refund is still settling; try again later." : "Run it again with --retry to transcribe it again, which uses credits again.";
-                note(`The last Premium transcription of ${r.video_id} ${r.last_attempt.status === "failed" ? "failed" : "was refunded"} (${r.last_attempt.error.replace(/\.$/, "")}). ${next}`);
+                note(`The last Arcmira transcription of ${r.video_id} ${r.last_attempt.status === "failed" ? "failed" : "was refunded"} (${r.last_attempt.error.replace(/\.$/, "")}). ${next}`);
                 return 1;
             }
             const eta = r.job.eta_seconds != null ? `, about ${Math.max(1, Math.round(r.job.eta_seconds / 60))} min left` : "";
-            note(`Premium for ${r.video_id} is still ${r.job.status}${eta}. Run the same command again later; it reads this job and never uses credits twice.`);
+            note(`Arcmira transcript for ${r.video_id} is still ${r.job.status}${eta}. Run the same command again later; it reads this job and never uses credits twice.`);
             return EXIT_PENDING;
         },
         print: (r: Arcmira.TranscriptResult) => {
@@ -1298,7 +1338,7 @@ const COMMANDS: Record<string, Command> = {
     "transcripts quote": {
         section: "data",
         operations: ["quote_transcription"],
-        summary: "Free whole-video Premium price, in credits, before you read it.",
+        summary: "Free whole-video Arcmira transcript price, in credits, before you read it.",
         usage: "transcripts quote <video-url-or-id>",
         examples: ["arcmira transcripts quote CusJwCsDHHM", "arcmira transcripts quote CusJwCsDHHM --json"],
         positionals: "one",
@@ -1426,12 +1466,12 @@ const COMMANDS: Record<string, Command> = {
         section: "follow",
         operations: ["create_monitor"],
         summary: "Create a monitor and choose how it alerts: email, webhook or Slack.",
-        usage: "monitors create <name> --frequency realtime|hourly|daily [--email ADDRESS ...] [--webhook-url URL] [--slack-integration ID --slack-channel ID]",
+        usage: "monitors create <name> --frequency realtime|hourly|daily|weekly [--email ADDRESS ...] [--webhook-url URL] [--slack-integration ID --slack-channel ID]",
         examples: ['arcmira monitors create "Fintech" --frequency daily', 'arcmira monitors create "Launches" --frequency realtime --webhook-url https://example.com/hook'],
         positionals: "text",
         options: { ...monitorOptions },
         run: ({ client, positionals, values: v }) => {
-            if (!str(v.frequency)) throw new UsageError("monitors create needs --frequency: realtime (as it happens), hourly or daily (a digest)", "missing_frequency");
+            if (!str(v.frequency)) throw new UsageError("monitors create needs --frequency: realtime (as it happens), hourly, daily or weekly (a digest)", "missing_frequency");
             return client.monitors.create({ "Idempotency-Key": uuid(), name: positionals.join(" "), ...monitorFields(v) });
         },
         print: (r: Arcmira.MonitorMutationResponse) => printMonitor(r),
@@ -2185,7 +2225,7 @@ function help(name?: string): string {
         "Errors: every API error line carries the request_id to quote to support.",
         "Dates: --after is inclusive and --before exclusive, in UTC, on every dated command.",
         "Exit codes: 0 ok, 1 API or network error, 2 usage error (bad input, a name where an id belongs, no key),",
-        "  4 Premium still transcribing (run the same command again later; it never uses credits twice).",
+        "  4 Arcmira transcript still transcribing (run the same command again later; it never uses credits twice).",
         "Telemetry: none. The CLI sends only the API requests you ask for.",
         "Docs: https://arcmira.com/docs   Worked examples: arcmira examples   Each command: arcmira <command> --help",
     );
@@ -2208,7 +2248,10 @@ function validate(name: string, command: Command, values: Values, positionals: s
                 if (!Number.isInteger(n) || n < spec.int[0] || n > spec.int[1]) throw new UsageError(`--${key} must be a whole number from ${spec.int[0]} to ${spec.int[1]}, got "${value}"`, "invalid_option");
             }
             if (spec.number && !(Number(value) >= 0)) throw new UsageError(`--${key} must be a number of seconds, got "${value}"`, "invalid_option");
-            if (spec.oneOf && !spec.oneOf.includes(value)) throw new UsageError(`--${key} must be one of ${spec.oneOf.join(", ")}, got "${value}"`, "invalid_option", closest(value, [...spec.oneOf]));
+            if (spec.oneOf) {
+                const canonical = spec.aliases?.[value] ?? value;
+                if (!spec.oneOf.includes(canonical)) throw new UsageError(`--${key} must be one of ${spec.oneOf.join(", ")}, got "${value}"`, "invalid_option", closest(value, [...spec.oneOf]));
+            }
             if (spec.date && (!ISO_DATE.test(value) || Number.isNaN(Date.parse(value)) || new Date(value.slice(0, 10)).toISOString().slice(0, 10) !== value.slice(0, 10))) throw new UsageError(`--${key} must be a date like 2026-09-01, got "${value}"`, "invalid_date");
         }
     }

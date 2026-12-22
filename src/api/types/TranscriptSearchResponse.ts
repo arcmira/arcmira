@@ -11,6 +11,9 @@ export interface TranscriptSearchResponse {
     returned: number;
     filters: TranscriptSearchResponse.Filters;
     window: Arcmira.PublicationWindow;
+    /** One steering sentence for the agent reading this. */
+    note: string;
+    suggested_monitor?: Arcmira.SuggestedMonitor | undefined;
     /** Ranked slices. Empty means no hit in the shows we index; say so, never search the open web. */
     chunks: Arcmira.TranscriptSearchChunk[];
     /** Newest published_at among the chunks. Null when there are none. */
@@ -22,8 +25,6 @@ export interface TranscriptSearchResponse {
     freshness?: Arcmira.Freshness | undefined;
     /** Present with freshness when your plan's freshness gate cut the window; note says so. */
     unlock?: TranscriptSearchResponse.Unlock | undefined;
-    /** One steering sentence for the agent reading this. */
-    note: string;
 }
 
 export namespace TranscriptSearchResponse {
@@ -94,6 +95,8 @@ export namespace TranscriptSearchResponse {
         unlock?: Access.Unlock | undefined;
         /** Present on rate gates. Mirrors the Retry-After header. */
         retry_after_seconds?: number | undefined;
+        /** Present as false on quota and spend-limit refusals when retrying unchanged cannot succeed. */
+        retryable?: boolean | undefined;
         /** Machine data the refusal carries for you to act on. Present only on the codes that name a field here. */
         details?: Access.Details | undefined;
         doc_url: string;
@@ -140,13 +143,23 @@ export namespace TranscriptSearchResponse {
             tier: string;
             /** Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim. */
             url: string;
-            /** Reserved for the agent-discount offer. Always null today. */
-            offer: unknown | null;
+            /** Trial and plan facts when an eligible offer exists. */
+            offer: Unlock.Offer | null;
             /** The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens. */
             action?: Unlock.Action | undefined;
         }
 
         export namespace Unlock {
+            /**
+             * Trial and plan facts when an eligible offer exists.
+             */
+            export interface Offer {
+                trial_days: number | null;
+                monthly_credits: number | null;
+                monthly_usd: number | null;
+                terms: string | null;
+            }
+
             /**
              * The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens.
              */
@@ -168,6 +181,52 @@ export namespace TranscriptSearchResponse {
             limit?: Arcmira.Limit | undefined;
             /** On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page. */
             url?: string | undefined;
+            /** On quote_already_confirmed: the existing ingest job id to poll with GET /v1/ingest/jobs/{job_id}. */
+            job_id?: string | undefined;
+            /** On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget. */
+            fits_in_plan?: Details.FitsInPlan | undefined;
+            recommended_action?: Details.RecommendedAction | undefined;
+            recovery_options?: Record<string, unknown>[] | undefined;
+            plan_math?: Record<string, unknown> | undefined;
+            scan_diagnostics?: Record<string, unknown> | undefined;
+            quote_budget?: Record<string, unknown> | undefined;
+        }
+
+        export namespace Details {
+            /**
+             * On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget.
+             */
+            export interface FitsInPlan {
+                /** Number of newest videos that fit within available credits. */
+                video_count: number;
+                total_requested_videos?: number | undefined;
+                excluded_videos?: number | undefined;
+                selection_order?: FitsInPlan.SelectionOrder | undefined;
+                /** 11-character YouTube video ids included when confirming with mode "fits_in_plan". */
+                video_ids: string[];
+                /** Total credits used by the fits_in_plan subset. */
+                credits: number;
+                from_plan?: number | undefined;
+                from_on_demand?: number | undefined;
+                /** Estimated completion time in seconds for the fits_in_plan subset. */
+                eta_seconds: number;
+            }
+
+            export namespace FitsInPlan {
+                export const SelectionOrder = {
+                    NewestFirst: "newest_first",
+                    RequestOrder: "request_order",
+                } as const;
+                export type SelectionOrder = (typeof SelectionOrder)[keyof typeof SelectionOrder];
+            }
+
+            export const RecommendedAction = {
+                ConfirmAll: "confirm_all",
+                PresentTwoOptions: "present_two_options",
+                NarrowOrSplitRequest: "narrow_or_split_request",
+                RetryAfterReset: "retry_after_reset",
+            } as const;
+            export type RecommendedAction = (typeof RecommendedAction)[keyof typeof RecommendedAction];
         }
     }
 

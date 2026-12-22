@@ -361,7 +361,7 @@ test("bundled skill frontmatters enforce public-clean leak guard, routing trigge
     assert.match(byName.get("youtube-clip-finder"), /Clip Studio/i);
     assert.match(byName.get("sponsor-research"), /in-audio ad-read/i);
     const coreSkill = readFileSync(join(skillsDir, "arcmira", "SKILL.md"), "utf8");
-    assert.match(coreSkill, /write_tool_required/, "core arcmira skill must match MCP Premium read/write rule");
+    assert.match(coreSkill, /write_tool_required/, "core arcmira skill must match MCP Arcmira transcript read/write rule");
     const clipperSkill = readFileSync(join(skillsDir, "youtube-clipper", "SKILL.md"), "utf8");
     const rightsIdx = clipperSkill.indexOf("You need the rights to download, cut or reuse this video.");
     assert.ok(rightsIdx > 0 && rightsIdx < clipperSkill.indexOf("`arcmira clip <videoId>"), "clipper skill must state rights line before arcmira clip");

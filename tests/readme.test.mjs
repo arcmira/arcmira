@@ -24,7 +24,7 @@ class FixedDate extends Date {
 }
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-test("jsr/README.md examples return quotes, captions, and an attached tracker", async () => {
+test("jsr/README.md examples return quotes, transcripts, and an attached tracker", async () => {
     const fake = await startFake();
     const output = [];
     class LocalClient extends ArcmiraClient {
@@ -80,7 +80,7 @@ test("README.md CLI commands execute cleanly against v1", async () => {
             ["monitors", "create", "Zeal's fans", "--frequency", "realtime", "--webhook-url", "https://your-agent.example/hook"],
             ["monitors", "add", "mon_123", "ent_2"],
             ["transcripts", "quote", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
-            ["transcripts", "get", "dQw4w9WgXcQ", "--quality", "premium"],
+            ["transcripts", "get", "dQw4w9WgXcQ", "--quality", "arcmira"],
         ]) {
             const res = await runCli([...args, "--base-url", fake.baseUrl, "--key", "fixture-key"], env);
             assert.equal(res.status, 0, `arcmira ${args.join(" ")} failed: ${res.stderr}`);

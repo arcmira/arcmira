@@ -4,8 +4,10 @@ import type * as Arcmira from "../index.js";
 
 export interface MonitorMutationResponse {
     monitor: MonitorMutationResponse.Monitor;
-    /** Human-readable confirmation. */
+    /** Human-readable confirmation. On a create that names no destination it also says where alerts will go, or that the monitor delivers nowhere. */
     message: string;
+    /** Present on a create that named no destination field, so alerts go to the caller's own verified address. Tell the user. To change it, set notify_emails, notify_slack or notify_webhook with webhook_url. To stop alerts, pause the monitor. An update never sets it. */
+    default_destination?: MonitorMutationResponse.DefaultDestination | undefined;
 }
 
 export namespace MonitorMutationResponse {
@@ -14,5 +16,21 @@ export namespace MonitorMutationResponse {
         tracker_count: number;
         /** The webhook signing secret ("whsec_..."). Only present when this request NEWLY enabled webhook signing: a create with notify_webhook: true and a webhook_url, or a PATCH that turns the webhook on (or sets a URL) where no secret existed before. Store it securely. The same Idempotency-Key can recover it for up to 24 hours while it remains the current or valid previous secret. A displaced or expired secret returns idempotency_result_expired without rotating again. */
         webhook_secret?: string | undefined;
+    }
+
+    /**
+     * Present on a create that named no destination field, so alerts go to the caller's own verified address. Tell the user. To change it, set notify_emails, notify_slack or notify_webhook with webhook_url. To stop alerts, pause the monitor. An update never sets it.
+     */
+    export interface DefaultDestination {
+        channel: DefaultDestination.Channel;
+        /** The verified address of the person whose key or connection made the request. It needs no confirmation. */
+        email: string;
+    }
+
+    export namespace DefaultDestination {
+        export const Channel = {
+            Email: "email",
+        } as const;
+        export type Channel = (typeof Channel)[keyof typeof Channel];
     }
 }

@@ -8,14 +8,14 @@ export interface PremiumQuote {
     billing_scope: PremiumQuote.BillingScope;
     owned: boolean;
     eligible: boolean;
-    /** Present when eligible is false. Names the plan that includes Premium transcripts, as a button label and an absolute link to its checkout. */
+    /** Present when eligible is false. Names the plan that includes Arcmira transcripts, as a button label and an absolute link to its checkout. */
     upgrade?: PremiumQuote.Upgrade | undefined;
     quote: Arcmira.TranscriptQuote;
     charge: PremiumQuote.Charge;
     /** Credits in a row: 4. */
     credits_per_row: number;
     max_on_demand_cents: number;
-    /** What one unit of charge.unit costs as on-demand usage, in US cents: 0.2 a credit ($0.002). */
+    /** What one unit of charge.unit costs as on-demand usage, in US cents: 0.13 a credit ($0.0013) on Pro/Pro+ and 0.10 a credit ($0.001) on Ultra. */
     on_demand_cents_per_unit: number;
     refund_policy: string;
 }
@@ -27,7 +27,7 @@ export namespace PremiumQuote {
     export type BillingScope = (typeof BillingScope)[keyof typeof BillingScope];
 
     /**
-     * Present when eligible is false. Names the plan that includes Premium transcripts, as a button label and an absolute link to its checkout.
+     * Present when eligible is false. Names the plan that includes Arcmira transcripts, as a button label and an absolute link to its checkout.
      */
     export interface Upgrade {
         label: string;

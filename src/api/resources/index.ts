@@ -1,3 +1,5 @@
+export * from "./alerts/client/requests/index.js";
+export * as alerts from "./alerts/index.js";
 export * from "./channels/client/requests/index.js";
 export * as channels from "./channels/index.js";
 export * from "./entities/client/requests/index.js";
@@ -6,7 +8,10 @@ export * from "./entities/types/index.js";
 export * from "./feedback/client/requests/index.js";
 export * as feedback from "./feedback/index.js";
 export * as health from "./health/index.js";
+export * as ingest from "./ingest/index.js";
 export * as integrations from "./integrations/index.js";
+export * from "./lists/client/requests/index.js";
+export * as lists from "./lists/index.js";
 export * from "./me/client/requests/index.js";
 export * as me from "./me/index.js";
 export * from "./mentions/client/requests/index.js";

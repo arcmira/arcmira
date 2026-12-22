@@ -4,7 +4,7 @@
  * What a transcript request that names no parameter of its own receives.
  */
 export interface TranscriptSettings {
-    /** Default transcript quality. Platform default: captions. */
+    /** Default transcript quality. Platform default: arcmira. */
     quality: TranscriptSettings.Quality;
     /** Default comma-separated caption language priority list, tried in order. Platform default: en. */
     language: string;
@@ -13,10 +13,10 @@ export interface TranscriptSettings {
 }
 
 export namespace TranscriptSettings {
-    /** Default transcript quality. Platform default: captions. */
+    /** Default transcript quality. Platform default: arcmira. */
     export const Quality = {
-        Captions: "captions",
-        Premium: "premium",
+        Arcmira: "arcmira",
+        Youtube: "youtube",
     } as const;
     export type Quality = (typeof Quality)[keyof typeof Quality];
 }

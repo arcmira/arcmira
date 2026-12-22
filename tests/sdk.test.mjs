@@ -15,8 +15,8 @@ test.after(() => fake.close());
 test("sends the bearer key and the SDK user agent", async () => {
     await client.me.get();
     assert.equal(last().headers.authorization, "Bearer test-key");
-    assert.equal(last().headers["user-agent"], "arcmira/0.6.4");
-    assert.equal(last().headers["x-fern-sdk-version"], "0.6.4");
+    assert.equal(last().headers["user-agent"], "arcmira/0.6.5");
+    assert.equal(last().headers["x-fern-sdk-version"], "0.6.5");
 });
 
 test("falls back to ARCMIRA_API_KEY", async () => {
@@ -98,6 +98,30 @@ test("a 404 is a typed NotFoundError", async () => {
     const err = await client.transcripts.get({ video_id: "missingvid0" }).catch((e) => e);
     assert.ok(err instanceof Arcmira.NotFoundError);
     assert.equal(err.body.error.code, "transcript_unavailable");
+});
+
+test("new 41-path SDK resources hit alerts, monitor rules, lists, and batch ingest", async () => {
+    const alerts = await client.alerts.list({ limit: 5 });
+    assert.equal(last().path, "/v1/alerts");
+    assert.ok(Array.isArray(alerts.alerts));
+    const rule = await client.monitors.rules.add({ id: "mon_2", rule: { v: 1, subject: { types: ["organization"] }, rows: [] } });
+    assert.equal(last().path, "/v1/monitors/mon_2/rules");
+    assert.ok(typeof rule.sentence === "string");
+    const lists = await client.lists.list();
+    assert.equal(last().path, "/v1/lists");
+    assert.ok(Array.isArray(lists.lists));
+    const templates = await client.lists.templates.list();
+    assert.equal(last().path, "/v1/lists/templates");
+    assert.ok(Array.isArray(templates.templates));
+    const quote = await client.ingest.quote({ videos: ["dQw4w9WgXcQ"], quality: "arcmira" });
+    assert.equal(last().path, "/v1/ingest/quote");
+    assert.ok(typeof quote.quote_id === "string");
+    const job = await client.ingest.jobs.create({ quote_id: quote.quote_id, quote_token: quote.quote_token });
+    assert.equal(last().path, "/v1/ingest/jobs");
+    assert.ok(typeof job.job_id === "string");
+    const status = await client.ingest.jobs.get({ job_id: job.job_id });
+    assert.equal(last().path, `/v1/ingest/jobs/${job.job_id}`);
+    assert.ok(Array.isArray(status.items));
 });
 
 test("the methods whose operations left the document are gone", () => {

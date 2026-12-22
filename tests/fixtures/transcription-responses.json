@@ -12,7 +12,7 @@
         "duration_seconds": 3600,
         "watch_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
       },
-      "quality": "captions",
+      "quality": "youtube",
       "source": "creator_captions",
       "language": "en",
       "languages": [
@@ -67,7 +67,7 @@
             "duration_seconds": 3600,
             "watch_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
           },
-          "quality": "captions",
+          "quality": "youtube",
           "source": "creator_captions",
           "language": "en",
           "languages": [
@@ -113,7 +113,7 @@
         "status": 202,
         "body": {
           "state": "pending",
-          "quality": "premium",
+          "quality": "arcmira",
           "premium_job": {
             "job_id": "00000000-0000-4000-8000-000000000001",
             "status": "queued",
@@ -135,17 +135,19 @@
       "owned": false,
       "eligible": true,
       "quote": {
+        "blocks": 2,
+        "credits": 20,
         "quarters": 1,
-        "rows": 75
+        "rows": 5
       },
       "charge": {
         "unit": "credits",
-        "amount": 300,
+        "amount": 20,
         "from": "included"
       },
       "credits_per_row": 4,
       "max_on_demand_cents": 0,
-      "on_demand_cents_per_unit": 0.4,
+      "on_demand_cents_per_unit": 0.13,
       "refund_policy": "Failed generation is refunded. Delivered unlocks are permanent."
     },
     "responses": {
@@ -158,17 +160,19 @@
           "owned": false,
           "eligible": true,
           "quote": {
+            "blocks": 2,
+            "credits": 20,
             "quarters": 1,
-            "rows": 75
+            "rows": 5
           },
           "charge": {
             "unit": "credits",
-            "amount": 300,
+            "amount": 20,
             "from": "included"
           },
           "credits_per_row": 4,
           "max_on_demand_cents": 0,
-          "on_demand_cents_per_unit": 0.4,
+          "on_demand_cents_per_unit": 0.13,
           "refund_policy": "Failed generation is refunded. Delivered unlocks are permanent."
         }
       }
@@ -186,7 +190,7 @@
           "stage": "queued",
           "charge": {
             "unit": "credits",
-            "amount": 1200,
+            "amount": 120,
             "from": "included"
           },
           "eta_seconds": 172,
@@ -200,11 +204,11 @@
       "next_cursor": null
     }
   },
-  "pending_premium": {
+  "pending_arcmira": {
     "status": 202,
     "body": {
       "state": "pending",
-      "quality": "premium",
+      "quality": "arcmira",
       "video_id": "dQw4w9WgXcQ",
       "job": {
         "id": "00000000-0000-4000-8000-000000000001",
@@ -214,7 +218,7 @@
         "stage": "queued",
         "charge": {
           "unit": "credits",
-          "amount": 1200,
+          "amount": 120,
           "from": "included"
         },
         "eta_seconds": 172,
@@ -224,7 +228,7 @@
       }
     }
   },
-  "premium_ready": {
+  "arcmira_ready": {
     "status": 200,
     "body": {
       "state": "ready",
@@ -237,8 +241,8 @@
         "duration_seconds": 3600,
         "watch_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
       },
-      "quality": "premium",
-      "source": "arcmira_premium",
+      "quality": "arcmira",
+      "source": "arcmira",
       "language": "en",
       "languages": [],
       "lines": [
@@ -272,7 +276,7 @@
       "revision": "rev_1",
       "rows_billed": 0,
       "as_of": "2026-08-05T00:00:00.000Z",
-      "note": "Premium transcripts are Arcmira's own. Every Premium transcript is diarized: each line carries a speaker. We identify each speaker from the audio, the video, and internal and community review. We are right most of the time and wrong sometimes, so when a name matters, say it came from Arcmira's speaker identification and cite the line."
+      "note": "Arcmira transcripts are Arcmira's own. Every Arcmira transcript is speaker-labeled: each line carries a speaker. We identify each speaker from the audio, the video, and internal and community review. We are right most of the time and wrong sometimes, so when a name matters, say it came from Arcmira's speaker identification and cite the line."
     }
   },
   "job_ready": {
@@ -285,7 +289,7 @@
       "stage": null,
       "charge": {
         "unit": "credits",
-        "amount": 1200,
+        "amount": 120,
         "from": "included"
       },
       "created_at": "2026-10-01 00:00:00",
@@ -303,7 +307,7 @@
       "stage": null,
       "charge": {
         "unit": "credits",
-        "amount": 1200,
+        "amount": 120,
         "from": "included"
       },
       "created_at": "2026-10-01 00:00:00",
@@ -319,8 +323,9 @@
       "error": {
         "type": "quota_exceeded",
         "code": "quota_exceeded",
-        "message": "This transcript needs 75 rows and the account has 10 left this month, past the on-demand budget. Raise the budget in settings or upgrade.",
+        "message": "This transcript needs 20 credits and the account has 10 left this month, past the on-demand budget. Raise the budget in settings or upgrade.",
         "gate": "rows",
+        "retryable": false,
         "unlock": {
           "tier": "Pro",
           "url": "https://arcmira.com/pricing?src=api",
@@ -330,14 +335,16 @@
         "request_id": "req_fixture",
         "details": {
           "quote": {
+            "blocks": 2,
+            "credits": 20,
             "quarters": 1,
-            "rows": 75,
+            "rows": 5,
             "charge": {
               "unit": "credits",
-              "amount": 300,
+              "amount": 20,
               "from": "mixed"
             },
-            "max_on_demand_cents": 104
+            "max_on_demand_cents": 13
           }
         }
       }
@@ -349,7 +356,7 @@
       "error": {
         "type": "permission_error",
         "code": "paid_plan_required",
-        "message": "Premium transcripts need a paid plan. Captions stay free: read again without quality=premium.",
+        "message": "This feature requires a paid plan. Open unlock.url to upgrade.",
         "gate": "plan",
         "unlock": {
           "tier": "Pro",
@@ -360,24 +367,26 @@
         "request_id": "req_fixture",
         "details": {
           "quote": {
+            "blocks": 2,
+            "credits": 20,
             "quarters": 1,
-            "rows": 75,
+            "rows": 5,
             "charge": {
               "unit": "credits",
-              "amount": 300,
+              "amount": 20,
               "from": "mixed"
             },
-            "max_on_demand_cents": 104
+            "max_on_demand_cents": 13
           }
         }
       }
     }
   },
-  "premium_failed": {
+  "arcmira_failed": {
     "status": 200,
     "body": {
       "state": "failed",
-      "quality": "premium",
+      "quality": "arcmira",
       "video_id": "dQw4w9WgXcQ",
       "job": {
         "id": "00000000-0000-4000-8000-000000000001",
@@ -387,7 +396,7 @@
         "stage": null,
         "charge": {
           "unit": "credits",
-          "amount": 1200,
+          "amount": 120,
           "from": "included"
         },
         "created_at": "2026-10-01 00:00:00",
@@ -400,7 +409,7 @@
         "status": "refunded",
         "error": "Transcription timed out."
       },
-      "note": "The last Premium transcript for this video failed, and this read charged nothing. Read again with retry=true to start a new one at the current quote."
+      "note": "The last Arcmira transcript for this video failed, and this read charged nothing. Read again with retry=true to start a new one at the current quote."
     }
   }
 }

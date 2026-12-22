@@ -23,8 +23,8 @@ export interface MeResponse {
     tier: string;
     /** Scopes granted to this API key, e.g. read, monitors:write, trackers:write, recommendations:read. */
     scopes: string[];
-    /** Requests allowed per 60-second window for this key: 600 for enterprise, 240 for other paid tiers, 60 for free, unless a per-key override is set. */
-    rate_limit: number;
+    /** Requests allowed per 60-second window for this account: 15 for free, 60 for Pro, 120 for Pro+, 240 for Ultra, and null for unlimited Enterprise, unless a per-key override is set. */
+    rate_limit: number | null;
     /** True when the plan includes the Recommendations API (commercial intelligence endpoints). */
     recommendations_api_enabled: boolean;
     /** Where results stop for this account now: the free plan, and a paid plan past its usage limit, read media after a delay. Dated reads cut their window at served_through and say so. Null when results are current. */
@@ -92,13 +92,13 @@ export namespace MeResponse {
         monthly_rows: number;
         /** On-demand overage spend so far this period, in US cents. */
         current_spend_cents: number;
-        /** The month in credits, the primary measure of usage. Every read uses credits from the plan, then the on-demand budget. An included plan credit is valued at $0.001; on-demand usage costs $0.002 a credit. A row is 4 credits. Present only when the credits ledger decides access. */
+        /** The month in credits, the primary measure of usage. Every read uses credits from the plan, then the on-demand budget ($0.0013 a credit on Pro and Pro+, $0.001 on Ultra). A row is 4 credits. Present only when the credits ledger decides access. */
         credits?: Usage.Credits | undefined;
     }
 
     export namespace Usage {
         /**
-         * The month in credits, the primary measure of usage. Every read uses credits from the plan, then the on-demand budget. An included plan credit is valued at $0.001; on-demand usage costs $0.002 a credit. A row is 4 credits. Present only when the credits ledger decides access.
+         * The month in credits, the primary measure of usage. Every read uses credits from the plan, then the on-demand budget ($0.0013 a credit on Pro and Pro+, $0.001 on Ultra). A row is 4 credits. Present only when the credits ledger decides access.
          */
         export interface Credits {
             /** Credits spendable now: plan, granted, and on-demand up to its cap. Null when nothing limits it. */
@@ -122,7 +122,7 @@ export namespace MeResponse {
             export interface OnDemand {
                 /** True when on-demand credits are on. */
                 enabled: boolean;
-                /** The on-demand budget in credits. On-demand usage costs $0.002 a credit, so this is the dollar budget divided by 0.002. Null when uncapped or off. */
+                /** The on-demand budget in credits ($0.0013 a credit on Pro/Pro+, $0.001 on Ultra). Null when uncapped or off. */
                 cap_credits: number | null;
                 /** On-demand credits spent this month. */
                 used: number;

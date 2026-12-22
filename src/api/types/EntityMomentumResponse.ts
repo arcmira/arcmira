@@ -15,7 +15,7 @@ export interface EntityMomentumResponse {
     volume: EntityMomentumResponse.Volume;
     /** Up to five channels by mentions in window. */
     top_shows: EntityMomentumResponse.TopShows.Item[];
-    /** Commercial split in window. Present only on a Pro+ plan; otherwise access names the gate. */
+    /** Commercial split in window, by the classes GET /v1/recommendations uses: sponsored (an ad-style promotion heard at that moment: a paid sponsor read, promo code, affiliate plug, thanks for supplied goods or venue, or a show promoting its own product as an ad), organic (an unpaid personal recommendation), mention (a neutral commercial mention). Present only on a Pro+ plan; otherwise access names the gate. */
     paid_vs_organic?: EntityMomentumResponse.PaidVsOrganic | undefined;
     /** The gate that reduced this response. Present only when something was withheld; carries the same code, gate, and unlock an outright refusal would. */
     access?: EntityMomentumResponse.Access | undefined;
@@ -71,12 +71,19 @@ export namespace EntityMomentumResponse {
     }
 
     /**
-     * Commercial split in window. Present only on a Pro+ plan; otherwise access names the gate.
+     * Commercial split in window, by the classes GET /v1/recommendations uses: sponsored (an ad-style promotion heard at that moment: a paid sponsor read, promo code, affiliate plug, thanks for supplied goods or venue, or a show promoting its own product as an ad), organic (an unpaid personal recommendation), mention (a neutral commercial mention). Present only on a Pro+ plan; otherwise access names the gate.
      */
     export interface PaidVsOrganic {
-        ad_reads: number;
-        endorsements: number;
+        /** Sponsored recommendations in window: GET /v1/recommendations?class=sponsored with after and before set to window serves this many. */
+        sponsored: number;
+        /** Organic recommendations in window, unpaid personal recommendations: GET /v1/recommendations?class=organic with the same window serves this many. */
         organic: number;
+        /** Neutral commercial mentions in window: GET /v1/recommendations?class=mention with the same window serves this many. */
+        mention: number;
+        /** Equals sponsored. The older name, kept for callers that read it. */
+        ad_reads: number;
+        /** Equals organic. The older name, kept for callers that read it. */
+        endorsements: number;
     }
 
     /**
@@ -100,6 +107,8 @@ export namespace EntityMomentumResponse {
         unlock?: Access.Unlock | undefined;
         /** Present on rate gates. Mirrors the Retry-After header. */
         retry_after_seconds?: number | undefined;
+        /** Present as false on quota and spend-limit refusals when retrying unchanged cannot succeed. */
+        retryable?: boolean | undefined;
         /** Machine data the refusal carries for you to act on. Present only on the codes that name a field here. */
         details?: Access.Details | undefined;
         doc_url: string;
@@ -146,13 +155,23 @@ export namespace EntityMomentumResponse {
             tier: string;
             /** Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim. */
             url: string;
-            /** Reserved for the agent-discount offer. Always null today. */
-            offer: unknown | null;
+            /** Trial and plan facts when an eligible offer exists. */
+            offer: Unlock.Offer | null;
             /** The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens. */
             action?: Unlock.Action | undefined;
         }
 
         export namespace Unlock {
+            /**
+             * Trial and plan facts when an eligible offer exists.
+             */
+            export interface Offer {
+                trial_days: number | null;
+                monthly_credits: number | null;
+                monthly_usd: number | null;
+                terms: string | null;
+            }
+
             /**
              * The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens.
              */
@@ -174,6 +193,52 @@ export namespace EntityMomentumResponse {
             limit?: Arcmira.Limit | undefined;
             /** On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page. */
             url?: string | undefined;
+            /** On quote_already_confirmed: the existing ingest job id to poll with GET /v1/ingest/jobs/{job_id}. */
+            job_id?: string | undefined;
+            /** On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget. */
+            fits_in_plan?: Details.FitsInPlan | undefined;
+            recommended_action?: Details.RecommendedAction | undefined;
+            recovery_options?: Record<string, unknown>[] | undefined;
+            plan_math?: Record<string, unknown> | undefined;
+            scan_diagnostics?: Record<string, unknown> | undefined;
+            quote_budget?: Record<string, unknown> | undefined;
+        }
+
+        export namespace Details {
+            /**
+             * On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget.
+             */
+            export interface FitsInPlan {
+                /** Number of newest videos that fit within available credits. */
+                video_count: number;
+                total_requested_videos?: number | undefined;
+                excluded_videos?: number | undefined;
+                selection_order?: FitsInPlan.SelectionOrder | undefined;
+                /** 11-character YouTube video ids included when confirming with mode "fits_in_plan". */
+                video_ids: string[];
+                /** Total credits used by the fits_in_plan subset. */
+                credits: number;
+                from_plan?: number | undefined;
+                from_on_demand?: number | undefined;
+                /** Estimated completion time in seconds for the fits_in_plan subset. */
+                eta_seconds: number;
+            }
+
+            export namespace FitsInPlan {
+                export const SelectionOrder = {
+                    NewestFirst: "newest_first",
+                    RequestOrder: "request_order",
+                } as const;
+                export type SelectionOrder = (typeof SelectionOrder)[keyof typeof SelectionOrder];
+            }
+
+            export const RecommendedAction = {
+                ConfirmAll: "confirm_all",
+                PresentTwoOptions: "present_two_options",
+                NarrowOrSplitRequest: "narrow_or_split_request",
+                RetryAfterReset: "retry_after_reset",
+            } as const;
+            export type RecommendedAction = (typeof RecommendedAction)[keyof typeof RecommendedAction];
         }
     }
 

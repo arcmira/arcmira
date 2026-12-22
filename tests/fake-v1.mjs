@@ -1,28 +1,28 @@
 // A local fake of api.arcmira.com/v1 for the SDK and CLI tests. Bodies come from fixtures/v1.json,
 // which scripts/build-fixtures.py writes from fern/openapi.json, and fixtures/transcription-responses.json
-// for Premium; the mutations below are the cases the tests assert on (ids, paging, a plan gate, a 404,
+// for Arcmira transcripts; the mutations below are the cases the tests assert on (ids, paging, a plan gate, a 404,
 // an echoed write, a name another monitor already follows).
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/v1.json", import.meta.url), "utf8"));
 const body = (id) => JSON.parse(JSON.stringify(fixtures[id].body));
-const premium = JSON.parse(readFileSync(new URL("./fixtures/transcription-responses.json", import.meta.url), "utf8"));
-/** A Premium body for one video: the fixture with its ids rewritten. */
-const premiumBody = (id, videoId) => {
-    const b = JSON.parse(JSON.stringify(premium[id].body));
+const transcripts = JSON.parse(readFileSync(new URL("./fixtures/transcription-responses.json", import.meta.url), "utf8"));
+/** An Arcmira transcript body for one video: the fixture with its ids rewritten. */
+const arcmiraBody = (id, videoId) => {
+    const b = JSON.parse(JSON.stringify(transcripts[id].body));
     if ("video_id" in b) b.video_id = videoId;
     if (b.video) b.video.id = videoId;
     if (b.job) Object.assign(b.job, { video_id: videoId, status_url: `https://api.arcmira.com/v1/transcriptions/${b.job.id}` });
     return b;
 };
-/** Premium reads by video id: premiumVid* starts transcribing on the first read (202) and is ready after; pendingVid* stays pending; failedVid* answers its failed transcription until retry=true transcribes it again (202); brokeVid* is refused 402; freeVid* is refused 403. */
-const PREMIUM = [
-    [/^premiumVid/, (videoId) => (started.has(videoId) ? [200, premiumBody("premium_ready", videoId)] : (started.add(videoId), [202, premiumBody("pending_premium", videoId), { "retry-after": "0" }]))],
-    [/^pendingVid/, (videoId) => [202, premiumBody("pending_premium", videoId), { "retry-after": "1" }]],
-    [/^failedVid/, (videoId, url) => (url.searchParams.get("retry") === "true" ? [202, premiumBody("pending_premium", videoId), { "retry-after": "0" }] : [200, premiumBody("premium_failed", videoId)])],
-    [/^brokeVid/, () => [402, premiumBody("refused_quota")]],
-    [/^freeVid/, () => [403, premiumBody("paid_plan_required")]],
+/** On-demand Arcmira reads by video id: arcmiraVid* starts transcribing on the first read (202) and is ready after; pendingVid* stays pending; failedVid* answers its failed transcription until retry=true transcribes it again (202); brokeVid* is refused 402; freeVid* is refused 403. */
+const ARCMIRA_TRANSCRIPTS = [
+    [/^(?:arcmiraVid|premiumVid)/, (videoId) => (started.has(videoId) ? [200, arcmiraBody("arcmira_ready", videoId)] : (started.add(videoId), [202, arcmiraBody("pending_arcmira", videoId), { "retry-after": "0" }]))],
+    [/^pendingVid/, (videoId) => [202, arcmiraBody("pending_arcmira", videoId), { "retry-after": "1" }]],
+    [/^failedVid/, (videoId, url) => (url.searchParams.get("retry") === "true" ? [202, arcmiraBody("pending_arcmira", videoId), { "retry-after": "0" }] : [200, arcmiraBody("arcmira_failed", videoId)])],
+    [/^brokeVid/, () => [402, arcmiraBody("refused_quota")]],
+    [/^freeVid/, () => [403, arcmiraBody("paid_plan_required")]],
 ];
 const started = new Set();
 /** The account already follows Brex in monitor mon_9, so a name follow of brex is not added. */
@@ -131,9 +131,15 @@ const ROUTES = [
     ["GET", /^\/v1\/transcripts\/([^/]+)\/quote$/, () => [200, body("quote_transcription")]],
     ["GET", /^\/v1\/transcripts\/([^/]+)$/, (m, url) => {
         if (m[1] === "missingvid0") return [404, notFoundBody("transcript_unavailable", "No transcript for this video.")];
-        const premiumRead = url.searchParams.get("quality") === "premium" && PREMIUM.find(([pattern]) => pattern.test(m[1]));
-        if (premiumRead) return premiumRead[1](m[1], url);
+        const requestedQuality = url.searchParams.get("quality");
+        if (!requestedQuality && /^indexedVid/.test(m[1])) return [200, arcmiraBody("arcmira_ready", m[1])];
+        const arcmiraRead = (requestedQuality === "arcmira" || requestedQuality === "premium") && ARCMIRA_TRANSCRIPTS.find(([pattern]) => pattern.test(m[1]));
+        if (arcmiraRead) return arcmiraRead[1](m[1], url);
         const b = body("get_transcript");
+        if (requestedQuality === "youtube" || requestedQuality === "captions") {
+            b.quality = "youtube";
+            b.source = "creator_captions";
+        }
         b.lines = [{ start: 0, end: 4, text: "Welcome back to the show." }, { start: 4, end: 9, text: "Today we talk about agent payments." }];
         return [200, b];
     }],
@@ -176,6 +182,14 @@ const ROUTES = [
         Object.assign(b.trackers[0], { id: "trk_1", entity_name: "Ramp", entity_type: "organization", paused: false });
         return [200, b];
     }],
+    ["GET", /^\/v1\/alerts$/, () => [200, body("list_account_alerts")]],
+    ["POST", /^\/v1\/monitors\/([^/]+)\/rules$/, () => [200, body("add_monitor_rule")]],
+    ["GET", /^\/v1\/lists\/templates$/, () => [200, body("list_list_templates")]],
+    ["GET", /^\/v1\/lists$/, () => [200, body("list_lists")]],
+    ["POST", /^\/v1\/lists$/, () => [201, body("create_list")]],
+    ["POST", /^\/v1\/ingest\/quote$/, () => [200, body("quote_ingest")]],
+    ["POST", /^\/v1\/ingest\/jobs$/, () => [200, body("create_ingest_job")]],
+    ["GET", /^\/v1\/ingest\/jobs\/([^/]+)$/, () => [200, body("get_ingest_job")]],
     ["POST", /^\/v1\/feedback$/, (_m, _url, json) => {
         const b = body("submit_feedback");
         const query = {

@@ -16,8 +16,10 @@ export namespace MonitorTrackersResponse {
             id: string;
             /** Tracked entity name. */
             entity_name: string;
-            /** Tracked entity type. */
+            /** Tracked entity type, or filter for a monitor rule. */
             entity_type: string;
+            /** entity: the tracker follows one entity or exact name. filter: a monitor rule (POST /v1/monitors/{id}/rules); entity_name is a generated key and filters holds the rule definition. */
+            kind: Item.Kind;
             /** User-facing display name. Falls back to entity_name when not customized. */
             display_name: string;
             /** True when the tracker is paused. */
@@ -32,6 +34,15 @@ export namespace MonitorTrackersResponse {
             updated_at: string | null;
             /** The monitor id from the request path. */
             monitor_id: string;
+        }
+
+        export namespace Item {
+            /** entity: the tracker follows one entity or exact name. filter: a monitor rule (POST /v1/monitors/{id}/rules); entity_name is a generated key and filters holds the rule definition. */
+            export const Kind = {
+                Entity: "entity",
+                Filter: "filter",
+            } as const;
+            export type Kind = (typeof Kind)[keyof typeof Kind];
         }
     }
 }

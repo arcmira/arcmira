@@ -7,4 +7,164 @@ export interface MonitorAddEntitiesResponse {
     monitor_id: string;
     /** One result per distinct requested entity id, then one per distinct requested name, each in request order. */
     results: Arcmira.MonitorEntityResult[];
+    /** Present when a result carries tracker_limit_reached: code tracker_limit_reached, a message naming what the plan holds and the plan above it, and unlock with the url that starts that plan. */
+    access?: MonitorAddEntitiesResponse.Access | undefined;
+}
+
+export namespace MonitorAddEntitiesResponse {
+    /**
+     * Present when a result carries tracker_limit_reached: code tracker_limit_reached, a message naming what the plan holds and the plan above it, and unlock with the url that starts that plan.
+     */
+    export interface Access {
+        /** The error class. It fixes the HTTP status: invalid_request_error 400, authentication_error 401, quota_exceeded 402, permission_error 403, not_found 404, conflict_error 409, rate_limit_error 429, server_error 500. Switch on it for retry and gate handling. */
+        type: Access.Type;
+        /** The specific condition, stable and snake_case; doc_url anchors on it. x-arcmira-codes on this schema lists every code with its type, gate and meaning. The list is open: new codes may appear inside an existing type, so switch on type and gate first. */
+        code: string;
+        /** Only on invalid_api_key. no_credential: nothing was sent. invalid: a credential was sent and is unknown or malformed. revoked: the key exists and is no longer usable. */
+        reason?: Access.Reason | undefined;
+        /** One plain line. Names the fix or the unlock. */
+        message: string;
+        /** The query or body parameter the gate refused, when one did. */
+        param?: string | undefined;
+        /** Which boundary refused. Present on every gate error; switch on it without parsing the message. */
+        gate?: Access.Gate | undefined;
+        resource?: Arcmira.ErrorResource | undefined;
+        /** How to lift the gate. Present when the gate has an unlock. */
+        unlock?: Access.Unlock | undefined;
+        /** Present on rate gates. Mirrors the Retry-After header. */
+        retry_after_seconds?: number | undefined;
+        /** Present as false on quota and spend-limit refusals when retrying unchanged cannot succeed. */
+        retryable?: boolean | undefined;
+        /** Machine data the refusal carries for you to act on. Present only on the codes that name a field here. */
+        details?: Access.Details | undefined;
+        doc_url: string;
+        request_id: string;
+    }
+
+    export namespace Access {
+        /** The error class. It fixes the HTTP status: invalid_request_error 400, authentication_error 401, quota_exceeded 402, permission_error 403, not_found 404, conflict_error 409, rate_limit_error 429, server_error 500. Switch on it for retry and gate handling. */
+        export const Type = {
+            InvalidRequestError: "invalid_request_error",
+            AuthenticationError: "authentication_error",
+            PermissionError: "permission_error",
+            QuotaExceeded: "quota_exceeded",
+            RateLimitError: "rate_limit_error",
+            NotFound: "not_found",
+            ConflictError: "conflict_error",
+            ServerError: "server_error",
+        } as const;
+        export type Type = (typeof Type)[keyof typeof Type];
+        /** Only on invalid_api_key. no_credential: nothing was sent. invalid: a credential was sent and is unknown or malformed. revoked: the key exists and is no longer usable. */
+        export const Reason = {
+            NoCredential: "no_credential",
+            Invalid: "invalid",
+            Revoked: "revoked",
+        } as const;
+        export type Reason = (typeof Reason)[keyof typeof Reason];
+        /** Which boundary refused. Present on every gate error; switch on it without parsing the message. */
+        export const Gate = {
+            Rows: "rows",
+            Key: "key",
+            Plan: "plan",
+            Freshness: "freshness",
+            ExposureLaw: "exposure_law",
+            Rate: "rate",
+            Pagination: "pagination",
+        } as const;
+        export type Gate = (typeof Gate)[keyof typeof Gate];
+
+        /**
+         * How to lift the gate. Present when the gate has an unlock.
+         */
+        export interface Unlock {
+            /** The plan that lifts the gate. */
+            tier: string;
+            /** Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim. */
+            url: string;
+            /** Trial and plan facts when an eligible offer exists. */
+            offer: Unlock.Offer | null;
+            /** The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens. */
+            action?: Unlock.Action | undefined;
+        }
+
+        export namespace Unlock {
+            /**
+             * Trial and plan facts when an eligible offer exists.
+             */
+            export interface Offer {
+                trial_days: number | null;
+                monthly_credits: number | null;
+                monthly_usd: number | null;
+                terms: string | null;
+            }
+
+            /**
+             * The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens.
+             */
+            export interface Action {
+                /** What the call does. send_signup_code sends a verification code to an address for an account key. */
+                kind: string;
+                /** HTTP method to use. */
+                method: string;
+                /** Absolute endpoint carrying its ?src= attribution. Call it verbatim. */
+                url: string;
+            }
+        }
+
+        /**
+         * Machine data the refusal carries for you to act on. Present only on the codes that name a field here.
+         */
+        export interface Details {
+            quote?: Arcmira.RefusedQuote | undefined;
+            limit?: Arcmira.Limit | undefined;
+            /** On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page. */
+            url?: string | undefined;
+            /** On quote_already_confirmed: the existing ingest job id to poll with GET /v1/ingest/jobs/{job_id}. */
+            job_id?: string | undefined;
+            /** On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget. */
+            fits_in_plan?: Details.FitsInPlan | undefined;
+            recommended_action?: Details.RecommendedAction | undefined;
+            recovery_options?: Record<string, unknown>[] | undefined;
+            plan_math?: Record<string, unknown> | undefined;
+            scan_diagnostics?: Record<string, unknown> | undefined;
+            quote_budget?: Record<string, unknown> | undefined;
+        }
+
+        export namespace Details {
+            /**
+             * On batch ingest 402 refusals: the newest subset of videos that fits within your plan and on-demand budget.
+             */
+            export interface FitsInPlan {
+                /** Number of newest videos that fit within available credits. */
+                video_count: number;
+                total_requested_videos?: number | undefined;
+                excluded_videos?: number | undefined;
+                selection_order?: FitsInPlan.SelectionOrder | undefined;
+                /** 11-character YouTube video ids included when confirming with mode "fits_in_plan". */
+                video_ids: string[];
+                /** Total credits used by the fits_in_plan subset. */
+                credits: number;
+                from_plan?: number | undefined;
+                from_on_demand?: number | undefined;
+                /** Estimated completion time in seconds for the fits_in_plan subset. */
+                eta_seconds: number;
+            }
+
+            export namespace FitsInPlan {
+                export const SelectionOrder = {
+                    NewestFirst: "newest_first",
+                    RequestOrder: "request_order",
+                } as const;
+                export type SelectionOrder = (typeof SelectionOrder)[keyof typeof SelectionOrder];
+            }
+
+            export const RecommendedAction = {
+                ConfirmAll: "confirm_all",
+                PresentTwoOptions: "present_two_options",
+                NarrowOrSplitRequest: "narrow_or_split_request",
+                RetryAfterReset: "retry_after_reset",
+            } as const;
+            export type RecommendedAction = (typeof RecommendedAction)[keyof typeof RecommendedAction];
+        }
+    }
 }

@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/arcmira"><img src="https://img.shields.io/npm/v/arcmira.svg?style=flat" alt="npm package version" /></a>
-  <a href="https://arcmira.com/pricing"><img src="https://img.shields.io/badge/Free-300_credits%2Fmo-1f883d?style=flat" alt="Free tier 300 credits per month" /></a>
+  <a href="https://arcmira.com/pricing"><img src="https://img.shields.io/badge/Free-600_credits%2Fmo-1f883d?style=flat" alt="Free tier 600 credits per month" /></a>
   <a href="https://arcmira.com/docs/transcript-name-comparison"><img src="https://img.shields.io/badge/Name_accuracy-22%3A1_vs_auto--captions-0969da?style=flat" alt="22:1 proper-noun accuracy in 200-video review" /></a>
   <a href="https://github.com/arcmira/arcmira/blob/master/LICENSE"><img src="https://img.shields.io/badge/Zero_deps-Apache--2.0-555555?style=flat" alt="Zero runtime dependencies, Apache-2.0 license" /></a>
 </p>
@@ -69,7 +69,7 @@ Exact quote search returns the speaker, channel, date, transcript source, and a 
 Jensen Huang: You want to imagine in your head, how hard can it be?
 Jensen Huang: You know, I got a whole bunch of AI agents helping me anyways.
 
-Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira Premium
+Channel:    Y Combinator · Published: 2026-07-26 · Transcript: Arcmira
 Watch:      https://arcmira.com/watch?v=I4B37S1dyQQ&t=2838
 ```
 
@@ -82,7 +82,7 @@ Speaker-filtered search matches someone across every show where they appeared:
 ```text
 Jensen Huang: We should benefit America first. America has every right... Every single generation of our product goes to American companies first.
 
-Channel:    The Ezra Klein Show · Published: 2026-09-23 · Transcript: Arcmira Premium
+Channel:    The Ezra Klein Show · Published: 2026-09-23 · Transcript: Arcmira
 Watch:      https://arcmira.com/watch?v=HjurAWAr_nY&t=5899
 ```
 
@@ -116,10 +116,10 @@ arcmira feedback "Need the full catalogue of 200 specific fintech channels pleas
 
 YouTube auto-captions misspell more than 1 in 5 spoken company, person, and technical names and include zero speaker names.
 
-- **200-video name comparison:** Across 200 full business and technology videos from 43 priority channels (~1.89M words, 399 tracked names), canonical-spelling alignment records **2,486 wins for Arcmira Premium vs 111 for YouTube auto-captions (22.4:1, 95.7%)** ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
+- **200-video name comparison:** Across 200 full business and technology videos from 43 priority channels (~1.89M words, 399 tracked names), canonical-spelling alignment records **2,486 wins for Arcmira vs 111 for YouTube auto-captions (22.4:1, 95.7%)** ([methodology](https://arcmira.com/docs/transcript-name-comparison)).
 - **40-clip direct-audio check:** Ear-verified directly against the spoken audio across 40 pre-registered clips from 24 channels (26.7 min, 5,286 words, 161 entities), measuring name recall, word accuracy, and speaker attribution:
 
-| Metric (40 audio-verified clips) | YouTube auto-captions (`asr-en`) | Arcmira Premium | Delta |
+| Metric (40 audio-verified clips) | YouTube auto-captions (`asr-en`) | Arcmira | Delta |
 | --- | --- | --- | --- |
 | Proper-noun & acronym recall (161 entities) | 78.3% (126/161) | **96.3% (155/161)** | **29-0** head-to-head (-83% misses) |
 | Wrong-word substitution rate (5,286 words) | 2.27% (120 words) | **1.08% (57 words)** | **-53%** wrong words |
@@ -128,14 +128,14 @@ YouTube auto-captions misspell more than 1 in 5 spoken company, person, and tech
 
 Real diffs from the clips (click any timestamp to verify by ear):
 
-| Clip | YouTube auto-captions (`asr-en`) | Arcmira Premium |
+| Clip | YouTube auto-captions (`asr-en`) | Arcmira |
 | --- | --- | --- |
 | [Lenny's Podcast (5:00)](https://arcmira.com/watch?v=PoJ1vTdHpks&t=300) | `work OS s., Verscell, Replet ... skim, arbback ... B2B SAS` *(no speakers)* | `Lenny Rachitsky:` **`WorkOS`, `Vercel`, `Replit` ... `SCIM`, `RBAC` ... `B2B SaaS`** |
 | [a16z (5:00)](https://arcmira.com/watch?v=dhyhR4Bzc0I&t=300) | `Amadeas ... Glengary, Glenn Ross ... Gold mine ... Tom Seville started Sevil Systems` | `Alex Rampell:` **`Amadeus` ... `Glengarry Glen Ross` ... `Goldmine` ... `Tom Siebel started Siebel Systems`** |
 | [All-In Podcast (5:00)](https://arcmira.com/watch?v=2OzpWVlt5Ok&t=300) | `jamaath ... potato chips fresh and also on bis ... those B are too like Brey` *(0 breaks across 3 speakers)* | `Jason Calacanis:` **`Chamath` ... `creme fraiche`** -> `David Sacks:` **`those blinis are too like bready`** |
 | [TBPN (23:09)](https://arcmira.com/watch?v=RkW0IIxfWNg&t=1389) | `start harvesting exactly` *(dropped **`Dyson sphere`** entirely)* · [12:25](https://arcmira.com/watch?v=TJnGWCITRIk&t=745): `Daria` (2x), `Cal-she` | `Jordi Hays:` **`Dyson sphere`** · `John Coogan:` **`Dario`**, **`Kalshi`** |
 
-**Limits:** Vendor-run on English tech, business, and podcast channels (not non-English speech or a third-party gold set). Premium smooths verbal stutters into clean-read prose and can still miss rare names, homophones (`Groq`/`Grok`, `Engram`/`Ingram`), played clips, or heavy crosstalk, so click any timestamp to verify high-stakes quotes.
+**Limits:** Vendor-run on English tech, business, and podcast channels (not non-English speech or a third-party gold set). Arcmira transcripts smooth verbal stutters into clean-read prose and can still miss rare names, homophones (`Groq`/`Grok`, `Engram`/`Ingram`), played clips, or heavy crosstalk, so click any timestamp to verify high-stakes quotes.
 
 ## Choose good quests
 
@@ -237,14 +237,14 @@ arcmira monitors add mon_123 ent_2
 
 ### Transcribe any public YouTube video
 
-Works on any public YouTube URL, whether or not the channel is in the search index, including on the Free plan (`300 credits/mo`). Check exact pricing before spending credits: captions cost `4cr/15min` and speaker-labeled Arcmira Premium costs `60cr/15min`.
+Works on any public YouTube URL, whether or not the channel is in the search index, on all signed-in plans including Free (`600 credits/mo`). By default, `arcmira transcripts get <video>` serves the speaker-labeled **Arcmira** transcript immediately when indexed and falls back to YouTube captions if unindexed. Pass `--quality arcmira` to transcribe an unindexed video on demand (`10 credits / started 5 min` once per account, `120/hr`; half price at `5 credits / started 5 min` on Ultra for the first 1,000 speaker-labeled hours each UTC month), or `--quality youtube` for raw YouTube captions (`5 credits / started 5 min` of the requested window, `60/hr`). Check exact pricing before using credits from your plan:
 
 ```sh
 arcmira transcripts quote https://www.youtube.com/watch?v=dQw4w9WgXcQ
-arcmira transcripts get dQw4w9WgXcQ --quality premium
+arcmira transcripts get dQw4w9WgXcQ --quality arcmira
 ```
 
-Exit `4` means the transcript is still running. Rerun the same command later and it never charges twice.
+Exit `4` means the Arcmira transcript is still running. Rerun the same command later and it never charges twice.
 
 ### Clip the proof locally
 
@@ -261,9 +261,9 @@ Create a free account for early access to **Advanced Monitors**: conditional tri
 
 ## Plans
 
-- **Free (`$0`)** `300 credits/mo` with no card, captions (`4cr/15min`) or Premium (`60cr/15min`) on any public YouTube link, search past the newest 30 days, momentum (`10cr/entity`), YouTube monitoring on up to 2 names by email or Slack, and early access for Advanced Monitors.
-- **Pro (`$20/mo`) or Pro+ (`$60/mo`)** Adds the newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, mention filters, and signed webhooks. Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
-- **Ultra (`$200/mo`)** `400,000` credits/mo, custom channel catalogs, and higher indexing limits. Skip the sales call. Have your agent talk to ours.
+- **Free (`$0`)** `600 credits/mo` with no card, YouTube captions (`5 credits / started 5 min`) or speaker-labeled Arcmira transcripts (`10 credits / started 5 min`) on any public YouTube link, search (`4 credits` per passage past the first 5) past the newest 30 days, momentum (`10 credits/entity`), YouTube monitoring on up to 2 names by email or Slack, and early access for Advanced Monitors.
+- **Pro (`$20/mo`, `$1` for 7 days) or Pro+ (`$60/mo`)** Adds the newest 30 days of indexed shows, `20,000` or `60,000` credits/mo, mention filters, signed webhooks, and optional `$1.30 / 1,000` on-demand credits (`$0.0013` each). Pro+ adds recurring sponsor rows and organic vs paid splits ([pricing](https://arcmira.com/pricing)).
+- **Ultra (`$200/mo`)** `200,000` credits/mo, half-price speaker-labeled Arcmira transcripts for the first `1,000` hours each UTC month (`5 credits / started 5 min`, `60/hr`), `$1.30 / 1,000` on-demand credits, custom channel catalogs, and higher indexing limits. Skip the sales call. Have your agent talk to ours.
 
 Not ready for a paid plan? [What more would you like to see?](https://arcmira.com/docs/feedback#not-ready-for-a-paid-plan)
 

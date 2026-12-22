@@ -68,7 +68,7 @@ const front = createServer((req, res) => {
         }
         if (url.pathname === `/v1/transcripts/${BIG_VIDEO}`) {
             const lines = Array.from({ length: 20000 }, (_, i) => ({ start: i, end: i + 1, text: `line ${i} of a long transcript that fills the pipe buffer many times over` }));
-            return send(200, { state: "ready", video: { id: BIG_VIDEO, title: "Big", channel_id: TBPN, channel_name: "TBPN", published_at: "2026-09-01", duration_seconds: 20000, watch_url: "x" }, quality: "captions", source: "creator_captions", language: "en", languages: [], rows_billed: 23, as_of: "x", note: "x", lines });
+            return send(200, { state: "ready", video: { id: BIG_VIDEO, title: "Big", channel_id: TBPN, channel_name: "TBPN", published_at: "2026-09-01", duration_seconds: 20000, watch_url: "x" }, quality: "youtube", source: "creator_captions", language: "en", languages: [], rows_billed: 23, as_of: "x", note: "x", lines });
         }
         const upstream = httpRequest(fake.baseUrl + req.url, { method: req.method, headers: req.headers }, (up) => {
             res.writeHead(up.statusCode, up.headers);
@@ -150,7 +150,7 @@ const COMMANDS = {
     "transcripts get": {
         ok: ["transcripts", "get", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
         bad: [["transcripts", "get"], ["transcripts", "get", "not a video"], ["transcripts", "get", "dQw4w9WgXcQ", "--quality", "best"], ["transcripts", "get", "dQw4w9WgXcQ", "--start", "ten"]],
-        typo: [["transcripts", "get", "dQw4w9WgXcQ", "--qualty", "premium"], "--quality"],
+        typo: [["transcripts", "get", "dQw4w9WgXcQ", "--qualty", "arcmira"], "--quality"],
     },
     "transcripts quote": {
         ok: ["transcripts", "quote", "dQw4w9WgXcQ"],
@@ -184,7 +184,7 @@ const COMMANDS = {
     "monitors list": { ok: ["monitors", "list"], bad: [["monitors", "list", "extra"]], typo: [["monitors", "list", "--jsn"], "--json"] },
     "monitors create": {
         ok: ["monitors", "create", "Fintech", "--frequency", "daily"],
-        bad: [["monitors", "create"], ["monitors", "create", "Fintech"], ["monitors", "create", "Fintech", "--frequency", "weekly"]],
+        bad: [["monitors", "create"], ["monitors", "create", "Fintech"], ["monitors", "create", "Fintech", "--frequency", "monthly"]],
         typo: [["monitors", "create", "Fintech", "--frequncy", "daily"], "--frequency"],
     },
     "monitors update": {
@@ -422,13 +422,25 @@ g.transcripts_group = {
         groupBare.code === 0 && /transcripts quote/.test(groupBare.stdout) && !/transcriptions/.test(top.stdout),
     rule: "transcripts get|quote; transcript is an alias of transcripts get, listed under Aliases, not as a command",
 };
-const premiumFirst = await run(["transcripts", "get", "premiumVidR", "--quality", "premium"]);
-const premiumAgain = await run(["transcripts", "get", "premiumVidR", "--quality", "premium"]);
-g.premium_one_read = {
+const arcmiraFirst = await run(["transcripts", "get", "arcmiraVidR", "--quality", "arcmira"]);
+const arcmiraAgain = await run(["transcripts", "get", "arcmiraVidR", "--quality", "arcmira"]);
+g.arcmira_one_read = {
     pass:
-        premiumFirst.code === 4 && premiumFirst.stdout === "" && /never uses credits twice/.test(premiumFirst.stderr) && premiumAgain.code === 0 && premiumAgain.stdout.trim().length > 0 &&
-        [...premiumFirst.requests, ...premiumAgain.requests].every((q) => q.method === "GET" && q.path === "/v1/transcripts/premiumVidR"),
-    rule: "a Premium read is one GET: 202 pending exits 4 and says to read again, the next read prints the transcript, nothing sends a POST",
+        arcmiraFirst.code === 4 && arcmiraFirst.stdout === "" && /never uses credits twice/.test(arcmiraFirst.stderr) && arcmiraAgain.code === 0 && arcmiraAgain.stdout.trim().length > 0 &&
+        [...arcmiraFirst.requests, ...arcmiraAgain.requests].every((q) => q.method === "GET" && q.path === "/v1/transcripts/arcmiraVidR" && q.query.quality === "arcmira"),
+    rule: "an Arcmira read is one GET: 202 pending exits 4 and says to read again, the next read prints the transcript, nothing sends a POST",
+};
+const ytRead = await run(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "youtube"]);
+const omittedRead = await run(["transcripts", "get", "dQw4w9WgXcQ"]);
+const aliasPremium = await run(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "premium"]);
+const aliasCaptions = await run(["transcripts", "get", "dQw4w9WgXcQ", "--quality", "captions"]);
+g.quality_aliases = {
+    pass:
+        ytRead.code === 0 && ytRead.requests[0]?.query.quality === "youtube" &&
+        omittedRead.code === 0 && omittedRead.requests[0]?.query.quality === undefined &&
+        aliasPremium.code === 0 && aliasPremium.requests[0]?.query.quality === "arcmira" &&
+        aliasCaptions.code === 0 && aliasCaptions.requests[0]?.query.quality === "youtube",
+    rule: "transcripts get supports --quality arcmira|youtube, omitted default, and silent legacy premium/captions aliases",
 };
 const retired = await run(["transcripts", "request", "dQw4w9WgXcQ"]);
 const retiredJson = await run(["transcripts", "status", "2f2b4a3e-8d1c-4c8e-9a0f-1b2c3d4e5f60", "--json"]);

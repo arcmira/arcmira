@@ -11,6 +11,7 @@ import * as errors from "../../../../errors/index.js";
 import * as Arcmira from "../../../index.js";
 import { AlertsClient } from "../resources/alerts/client/Client.js";
 import { EntitiesClient } from "../resources/entities/client/Client.js";
+import { RulesClient } from "../resources/rules/client/Client.js";
 import { TrackersClient } from "../resources/trackers/client/Client.js";
 
 export declare namespace MonitorsClient {
@@ -24,6 +25,7 @@ export class MonitorsClient {
     protected _trackers: TrackersClient | undefined;
     protected _alerts: AlertsClient | undefined;
     protected _entities: EntitiesClient | undefined;
+    protected _rules: RulesClient | undefined;
 
     constructor(options: MonitorsClient.Options = {}) {
         this._options = normalizeClientOptionsWithAuth(options);
@@ -39,6 +41,10 @@ export class MonitorsClient {
 
     public get entities(): EntitiesClient {
         return (this._entities ??= new EntitiesClient(this._options));
+    }
+
+    public get rules(): RulesClient {
+        return (this._rules ??= new RulesClient(this._options));
     }
 
     /**
@@ -124,7 +130,7 @@ export class MonitorsClient {
     }
 
     /**
-     * Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook delivery and returns the signing secret (monitor.webhook_secret) in this response. Store it securely. A retry with the original Idempotency-Key recovers the same secret for up to 24 hours while it remains the current secret or the valid previous secret. An expired or displaced secret returns 409 idempotency_result_expired without rotating again. Reads do not expose the secret. All subsequent reads expose only webhook_secret_set and webhook_secret_hint. Creating monitors and trackers is free. Each alert uses 25 credits once, however many channels and recipients deliver it: credits from your plan, then your on-demand budget. When the account is out of credits, alerts wait instead of sending.
+     * Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook delivery and returns the signing secret (monitor.webhook_secret) in this response. Store it securely. A retry with the original Idempotency-Key recovers the same secret for up to 24 hours while it remains the current secret or the valid previous secret. An expired or displaced secret returns 409 idempotency_result_expired without rotating again. Reads do not expose the secret. All subsequent reads expose only webhook_secret_set and webhook_secret_hint. Creating monitors and trackers is free. Each alert uses 25 credits once, however many channels and recipients deliver it: credits from your plan, then your on-demand budget. When the account is out of credits, alerts wait instead of sending. A create that sends none of notify_emails, notify_slack, notify_webhook, webhook_url, slack_integration_id or slack_channel_id emails alerts to the caller's own verified address and names it in default_destination. Send notify_emails: [] to create a monitor with no destination; its alerts are then read with GET /v1/monitors/{id}/alerts, and the message says so.
      *
      * @param {Arcmira.CreateMonitorsRequest} request
      * @param {MonitorsClient.RequestOptions} requestOptions - Request-specific configuration.

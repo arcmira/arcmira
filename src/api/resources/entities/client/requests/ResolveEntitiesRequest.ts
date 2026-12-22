@@ -11,7 +11,7 @@ import type * as Arcmira from "../../../../index.js";
 export interface ResolveEntitiesRequest {
     /** A name, @handle, YouTube URL or channel id (UC...). One thing per call. */
     q: string;
-    /** Restrict candidates to one type. Pass channel for a show and read best.youtube_channel_id. */
+    /** Restrict candidates to one type. Pass channel for a show and read best.youtube_channel_id. company and org are read as organization. */
     type?: Arcmira.ResolveEntitiesRequestType;
     /** Candidates to return, 1 to 15. Default 8. */
     limit?: number;

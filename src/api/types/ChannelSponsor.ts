@@ -14,6 +14,8 @@ export interface ChannelSponsor {
     last_seen: string | null;
     /** Curated known-advertiser record for this sponsor/channel pair. Null unless the pair exists in the curated dataset. */
     sponsor_status: ChannelSponsor.SponsorStatus | null;
+    /** Present below Pro+: one of this sponsor's ad reads on the channel, the newest your plan lists. Null when every read is newer than your plan's freshness window. */
+    receipt?: (ChannelSponsor.Receipt | null) | undefined;
 }
 
 export namespace ChannelSponsor {
@@ -29,5 +31,23 @@ export namespace ChannelSponsor {
         first_ad_date: string | null;
         /** Curated last-ad date. Null when not recorded. */
         last_ad_date: string | null;
+    }
+
+    /**
+     * Present below Pro+: one of this sponsor's ad reads on the channel, the newest your plan lists. Null when every read is newer than your plan's freshness window.
+     */
+    export interface Receipt {
+        /** YouTube video id (11 characters). */
+        video_id: string;
+        /** Video title. */
+        title: string | null;
+        /** Video publish timestamp. */
+        published_at: string | null;
+        /** Where the ad read starts, in integer seconds. 0 means "full episode / no specific moment". Null when the analyzer could not place it in time. */
+        start_seconds: number | null;
+        /** The ad read as said. Null when no quote was extracted. */
+        verbatim_quote: string | null;
+        /** The video on arcmira.com, opened at start_seconds. */
+        watch_url: string;
     }
 }

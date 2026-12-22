@@ -61,7 +61,7 @@ return { speaker: { id, name: e?.name ?? null, assumed, why }, as_of: hits.as_of
 ## Traps
 
 - Captions can drift 1-2 s (note to verify on first play); unpunctuated captions keep the full read, so trim from `lines`.
-- `end` is seconds from video start, not from `start`. Keep transcript windows short (4 credits per started 15 min).
+- `end` is seconds from video start, not from `start`. Keep transcript windows short (5 credits per started 5 min).
 - Missing captions (`transcript_unavailable`, `transcript_fetching`) yield an `approximate` 60 s span with `passage`; label it so.
 - `passage_url` opens the passage, not the cut; `speakerIds` chunks can include other speakers (`"Name: "` marks known speakers).
 

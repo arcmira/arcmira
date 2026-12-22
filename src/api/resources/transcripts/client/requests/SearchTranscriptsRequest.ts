@@ -7,7 +7,7 @@ import type * as Arcmira from "../../../../index.js";
  *     {}
  */
 export interface SearchTranscriptsRequest {
-    /** One topic or phrase. Do not concatenate unrelated names; make one call per topic. */
+    /** One topic or phrase, or omit it for newest-first browse mode. Browse mode requires at least one narrowing filter such as about, by, entity_ids, channel_ids or channel. */
     q?: string;
     /** Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve. */
     channel_ids?: string;
@@ -25,8 +25,10 @@ export interface SearchTranscriptsRequest {
     after?: string;
     /** Only media published before this instant, so before=2026-09-02 includes all of 2026-09-01. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive. */
     before?: string;
-    /** Restrict to one transcript source class. arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid. */
+    /** Restrict to one transcript source class: arcmira (speaker-labeled Arcmira transcripts), creator_captions, or third_party_quick. arcmira on a plan without Arcmira transcripts is refused with filter_requires_paid. */
     source?: Arcmira.SearchTranscriptsRequestSource;
     /** Chunks to return, 1 to 20. Default 5. */
     limit?: number;
+    /** compact omits redundant citation/label fields (cite_line, source_label, channel_page, speakers_by) and trims about[] to { id, name } to shrink agent payloads. Default full. */
+    fields?: Arcmira.SearchTranscriptsRequestFields;
 }
