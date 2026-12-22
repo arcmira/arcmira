@@ -652,10 +652,6 @@ export async function makeClip(input: ClipRequest): Promise<ClipResult> {
     const exact = Boolean(input.exact && mode === "clip");
     const win = validateWindow(input.start, input.end, mode === "window" ? 180 : undefined);
 
-    if (!(await hasFfmpeg())) {
-        throw new ClipError("ffmpeg is not installed; install with brew install ffmpeg, apt install ffmpeg, or winget install Gyan.FFmpeg", 503, "ffmpeg_missing");
-    }
-
     const key = windowKey(videoId, win.start, win.end, quality, mode, exact);
 
     // 1. Exact cache hit
@@ -670,6 +666,10 @@ export async function makeClip(input: ClipRequest): Promise<ClipResult> {
         if (covering) {
             return { ...covering, cache: "HIT" };
         }
+    }
+
+    if (!(await hasFfmpeg())) {
+        throw new ClipError("ffmpeg is not installed; install with brew install ffmpeg, apt install ffmpeg, or winget install Gyan.FFmpeg", 503, "ffmpeg_missing");
     }
 
     // 3. In-flight coalescing
