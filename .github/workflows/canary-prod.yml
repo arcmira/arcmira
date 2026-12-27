@@ -10,9 +10,9 @@ on:
         type: string
         default: "arcmira@latest"
       require_native:
-        description: "Fail if bundled bin/native/<platform>/arcmira-blood is missing"
+        description: "Fail if bundled bin/native/<platform>/arcmira-native is missing"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
       - name: Run zero-credit live TLS + parity checks against api.arcmira.com
         env:
           ARCMIRA_CANARY_API_KEY: ${{ secrets.ARCMIRA_CANARY_API_KEY }}
-          REQUIRE_NATIVE: ${{ inputs.require_native || 'false' }}
+          REQUIRE_NATIVE: ${{ inputs.require_native || 'true' }}
         run: |
           node --input-type=module -e '
             import { spawnSync } from "node:child_process";
@@ -43,7 +43,7 @@ jobs:
 
             const npmRoot = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
             const plat = `${process.platform}-${process.arch}`;
-            const bundledNative = join(npmRoot, "arcmira", "bin", "native", plat, "arcmira-blood");
+            const bundledNative = join(npmRoot, "arcmira", "bin", "native", plat, "arcmira-native");
             const nativePresent = existsSync(bundledNative);
             console.log(`bundled_native[${plat}]=${nativePresent} (${bundledNative})`);
             if (process.env.REQUIRE_NATIVE === "true" && !nativePresent) {
@@ -51,9 +51,7 @@ jobs:
               process.exit(1);
             }
 
-            const hasNativeShim = spawnSync("which", ["arcmira-native"], { encoding: "utf8" }).status === 0;
-            const bin = hasNativeShim ? "arcmira-native" : "arcmira";
-            const run = (args, extraEnv = {}) =>
+            const run = (bin, args, extraEnv = {}) =>
               spawnSync(bin, args, {
                 encoding: "utf8",
                 timeout: 30000,
@@ -77,8 +75,9 @@ jobs:
 
             let failed = 0;
             for (const c of checks) {
-              const nat = run(c.args, { ARCMIRA_NATIVE: "1", ARCMIRA_USE_NODE: "0" });
-              const nod = run(c.args, { ARCMIRA_USE_NODE: "1" });
+              // Verify default `arcmira` (native by default) matches `ARCMIRA_USE_NODE=1` Node fallback
+              const nat = run("arcmira", c.args, { ARCMIRA_USE_NODE: "0" });
+              const nod = run("arcmira", c.args, { ARCMIRA_USE_NODE: "1" });
               let ok = nat.status === 0 && nod.status === 0 && nat.status === nod.status;
               if (ok && c.exact) {
                 ok = nat.stdout === nod.stdout && nat.stderr === nod.stderr;
@@ -90,12 +89,17 @@ jobs:
                   if (!(k in a) || !(k in b)) ok = false;
                 }
               }
-              console.log(`${ok ? "PASS" : "FAIL"} [${c.name}] bin=${bin} native_rc=${nat.status} node_rc=${nod.status}`);
+              console.log(`${ok ? "PASS" : "FAIL"} [${c.name}] native_rc=${nat.status} node_rc=${nod.status}`);
               if (!ok) {
                 failed++;
                 console.error("  native stderr:", (nat.stderr || "").slice(0, 300));
                 console.error("  node   stderr:", (nod.stderr || "").slice(0, 300));
               }
+            }
+            const aliasVer = run("arcmira-native", ["--version"]);
+            if (aliasVer.status !== 0) {
+              failed++;
+              console.error("FAIL [arcmira-native alias]", aliasVer.stderr);
             }
             if (failed > 0) process.exit(1);
           '

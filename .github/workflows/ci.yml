@@ -22,12 +22,9 @@ jobs:
       - run: npm run test:types
       - run: npm run test:generation
 
-  # Linux x64 fast parity & security verification for the native Blood CLI.
-  # Runs on ubuntu-latest (Linux x64) for fast, low-cost PR verification.
-  blood-verify:
-    runs-on: ubuntu-latest
-    env:
-      BLOOD_VERSION: "0.0.23"
+  # Linux x64 fast parity, TLS, and sanitizer verification for the C23 native CLI.
+  native-verify:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,27 +33,19 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Install native deps (clang + libcurl headers)
+      - name: Install native build deps (clang + libcurl headers)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang libcurl4-openssl-dev
-      - name: Cache Blood toolchain
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/blood-0.0.23
-          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
-      - name: Install pinned Blood toolchain (SHA-256 verified)
-        env:
-          BLOOD_INSTALL_DIR: ${{ runner.temp }}/blood-0.0.23
-        run: |
-          bash scripts/install-blood-ci.sh
-          echo "$BLOOD_INSTALL_DIR" >> "$GITHUB_PATH"
-          echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev libcurl4-openssl-dev
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Verify Blood version matches package.json
-        run: node scripts/sync-blood-version.mjs --check
-      - name: Verify Blood CLI (fast parity + lint=0 + 32-seed Tape + size ratchet)
-        run: node blood-cli/verify-blood.mjs --fast
+      - name: Verify native CLI version matches package.json
+        run: |
+          node scripts/sync-native-version.mjs --check
+          node scripts/sync-blood-version.mjs --check
+      - name: Verify C23 native CLI (68-case parity + sidx + TLS + ASan/UBSan + size budget)
+        run: node native-cli/verify-native.mjs --fast
       - name: Test hybrid POSIX dispatcher + packaging dry-run
-        run: node --test tests/blood-dispatcher.test.mjs
+        run: |
+          node --test tests/blood-dispatcher.test.mjs
+          npm pack --dry-run

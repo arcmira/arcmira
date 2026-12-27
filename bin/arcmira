@@ -3,15 +3,16 @@
 #
 # Rollout controls:
 #   ARCMIRA_USE_NODE=1   Instant kill-switch: always run Node dist/cli/main.js.
-#   ARCMIRA_NATIVE=1     Opt-in canary flag when invoked as `arcmira`.
-#   ARCMIRA_NATIVE_BIN   Explicit path to a native arcmira-blood binary (dev/tests).
+#   ARCMIRA_NATIVE=0     Opt out of native fast-path for `arcmira`.
+#   ARCMIRA_NATIVE=1     Explicitly enable native fast-path.
+#   ARCMIRA_NATIVE_BIN   Explicit path to a native binary (dev/tests).
 #
-# When invoked via `arcmira-native`, native fast-path is enabled by default
-# (unless ARCMIRA_USE_NODE=1). To promote native to default for `arcmira` after
-# canary soak, flip ARCMIRA_NATIVE_DEFAULT=0 -> 1 below.
+# Native C23 CLI is enabled by default for supported fast-path commands, with
+# automatic transparent fallback to Node for interactive/local-state commands
+# or unsupported platforms.
 set -eu
 
-ARCMIRA_NATIVE_DEFAULT=0
+ARCMIRA_NATIVE_DEFAULT=1
 
 # 1. Resolve package root with minimal subshells (0 forks when invoked via non-symlink abs path).
 SELF="$0"
@@ -19,7 +20,12 @@ while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
   case "$LINK" in
     /*) SELF="$LINK" ;;
-    *)  SELF="${SELF%/*}/$LINK" ;;
+    *)
+      case "$SELF" in
+        */*) SELF="${SELF%/*}/$LINK" ;;
+        *)   SELF="$LINK" ;;
+      esac
+      ;;
   esac
 done
 case "$SELF" in
@@ -42,7 +48,9 @@ fi
 # 3. Check rollout gate (0 forks: pure POSIX parameter expansion for basename).
 INVOKED_NAME="${0##*/}"
 USE_NATIVE="$ARCMIRA_NATIVE_DEFAULT"
-if [ "$INVOKED_NAME" = "arcmira-native" ] || [ "${ARCMIRA_NATIVE:-0}" = "1" ]; then
+if [ "${ARCMIRA_NATIVE:-}" = "0" ]; then
+  USE_NATIVE=0
+elif [ "$INVOKED_NAME" = "arcmira-native" ] || [ "${ARCMIRA_NATIVE:-}" = "1" ]; then
   USE_NATIVE=1
 fi
 if [ "$USE_NATIVE" != "1" ]; then
@@ -113,9 +121,9 @@ else
   ARCH_RAW="${REST#* }"
   case "$OS_RAW:$ARCH_RAW" in
     Darwin:arm64)
-      # Blood macOS binaries target macOS 15.0+ (Darwin kernel major >= 24).
+      # Native macOS binaries target macOS 14.0+ (Darwin kernel major >= 23).
       DARWIN_MAJOR="${REL_RAW%%.*}"
-      if [ "${DARWIN_MAJOR:-0}" -ge 24 ] 2>/dev/null; then
+      if [ "${DARWIN_MAJOR:-0}" -ge 23 ] 2>/dev/null; then
         PLAT="darwin-arm64"
       fi
       ;;
@@ -129,6 +137,8 @@ else
 
   if [ -n "$PLAT" ]; then
     for cand in \
+      "$PKG_ROOT/bin/native/$PLAT/arcmira-native" \
+      "$PKG_ROOT/native-cli/target/arcmira-native" \
       "$PKG_ROOT/bin/native/$PLAT/arcmira-blood" \
       "$PKG_ROOT/blood-cli/target/arcmira-blood"; do
       if [ -x "$cand" ]; then
