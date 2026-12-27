@@ -14,7 +14,7 @@ priv struct ParsedArgs {
 }
 
 priv fn version_text() -> str {
-    "0.6.6\n"
+    "0.7.0\n"
 }
 
 priv fn top_help_text() -> str {

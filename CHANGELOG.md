@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+Promoted the native C23 CLI to the default `arcmira` fast-path across `darwin-arm64`, `linux-x64`, and `linux-arm64`.
+
+- Shipped pure C23 native binaries compiled with Clang `-O3` and linked against system `libcurl`, bundled inside `bin/native/<platform>/arcmira-native` with `SHA256SUMS.txt`.
+- Enabled the native fast-path by default via `bin/arcmira` (`ARCMIRA_NATIVE_DEFAULT=1`) for supported commands (`--version`, `--help`, `search`, `transcript`, `resolve`, `mentions`, `momentum`, `sponsors`, `recommendations`, `episodes`, `occurrences`, `status`, `monitors`, `trackers`, `whoami`, `feedback`, `api`, `clip sidx`), with instant rollback via `ARCMIRA_USE_NODE=1` (or `ARCMIRA_NATIVE=0`) and automatic transparent fallback to Node for interactive/local-state commands and unsupported platforms.
+
 ## 0.6.6
 
 Added opt-in native Blood CLI binaries and cached local clip-window lookup.
