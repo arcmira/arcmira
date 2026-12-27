@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.6
+
+Added opt-in native Blood CLI binaries and cached local clip-window lookup.
+
+- Bundled verified native binaries (`darwin-arm64`, `linux-x64`, `linux-arm64`) inside the `arcmira` package, linked against system `libcurl` and accessible via `arcmira-native` or `ARCMIRA_NATIVE=1` (with `arcmira` staying on Node by default and instant rollback via `ARCMIRA_USE_NODE=1`).
+- Served cached local clip windows before probing `ffmpeg`.
+
 ## 0.6.5
 
 Generated from the API document of 2026-12-21 and synced bundled agent skills from arcmira/mcp 0.10.29.

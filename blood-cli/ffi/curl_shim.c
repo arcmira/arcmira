@@ -248,7 +248,7 @@ int64_t blood_curl_perform(const unsigned char *url, size_t url_len,
         if (!next_hdr) hdr_ok = 0; else headers = next_hdr;
     }
     if (hdr_ok && !has_user_agent) {
-        next_hdr = curl_slist_append(headers, "user-agent: arcmira-cli/0.6.5 (native)");
+        next_hdr = curl_slist_append(headers, "user-agent: arcmira-cli/0.6.6 (native)");
         if (!next_hdr) hdr_ok = 0; else headers = next_hdr;
     }
     if (hdr_ok && auth_len > 0) {
