@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BLOOD_VERSION: "0.0.23"
-      BLOOD_INSTALL_DIR: ${{ runner.temp }}/blood-0.0.23
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,12 +43,14 @@ jobs:
       - name: Cache Blood toolchain
         uses: actions/cache@v4
         with:
-          path: ${{ env.BLOOD_INSTALL_DIR }}
+          path: ${{ runner.temp }}/blood-0.0.23
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
       - name: Install pinned Blood toolchain (SHA-256 verified)
+        env:
+          BLOOD_INSTALL_DIR: ${{ runner.temp }}/blood-0.0.23
         run: |
           bash scripts/install-blood-ci.sh
-          echo "${{ env.BLOOD_INSTALL_DIR }}" >> "$GITHUB_PATH"
+          echo "$BLOOD_INSTALL_DIR" >> "$GITHUB_PATH"
           echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - run: npm run build

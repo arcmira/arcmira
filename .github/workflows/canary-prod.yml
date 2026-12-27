@@ -123,10 +123,12 @@ jobs:
               await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body, labels: ["canary-failure"] });
             }
       - name: Optional Slack webhook notification
-        if: failure() && env.SLACK_CANARY_WEBHOOK_URL != ''
+        if: failure()
         env:
           SLACK_CANARY_WEBHOOK_URL: ${{ secrets.SLACK_CANARY_WEBHOOK_URL }}
         run: |
-          curl -fsS -X POST -H 'content-type: application/json' \
-            --data "{\"text\":\"arcmira prod CLI canary FAILED on ${{ matrix.os }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
-            "$SLACK_CANARY_WEBHOOK_URL"
+          if [ -n "${SLACK_CANARY_WEBHOOK_URL:-}" ]; then
+            curl -fsS -X POST -H 'content-type: application/json' \
+              --data "{\"text\":\"arcmira prod CLI canary FAILED on ${{ matrix.os }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+              "$SLACK_CANARY_WEBHOOK_URL"
+          fi
