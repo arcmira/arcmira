@@ -1,0 +1,1498 @@
+namespace arcmira
+
+priv struct CliResult {
+    code: u8
+    stdout: str
+    stderr: str
+}
+
+@inline(never)
+priv fn write_pretty_json_line(body: str, mut out: std.bytes.Bytes) {
+    let raw: [u8] = body;
+    out.reserve(raw.len() * 2 + 16);
+    let ok = try std.json.format_pretty_into(raw, std.json.PrettyOptions { indent: 2, max_output: 0, escape_non_ascii: false }, mut out);
+    if ok.is_err() {
+        out.clear();
+        out.push_bytes(raw)
+    }
+    out.push_byte(10)
+}
+
+priv fn has_ascii_byte(s: str, target: u8) -> bool {
+    let b: [u8] = s;
+    loop (i: u64 = 0) {
+        if i >= b.len() { break }
+        if b[i] == target { return true }
+        continue(i + 1)
+    }
+    false
+}
+
+priv fn find_ascii_byte(s: str, target: u8) -> u64 {
+    let b: [u8] = s;
+    loop (i: u64 = 0) {
+        if i >= b.len() { break }
+        if b[i] == target { return i }
+        continue(i + 1)
+    }
+    b.len()
+}
+
+priv fn has_ascii_sub(hay: str, needle: str) -> bool {
+    let h: [u8] = hay;
+    let n: [u8] = needle;
+    if n.len() == 0 { return true }
+    if n.len() > h.len() { return false }
+    let limit = h.len() - n.len();
+    loop (i: u64 = 0) {
+        if i > limit { break }
+        let matched = true;
+        loop (j: u64 = 0) {
+            if j >= n.len() { break }
+            if h[i + j] != n[j] {
+                matched = false;
+                break
+            }
+            continue(j + 1)
+        }
+        if matched { return true }
+        continue(i + 1)
+    }
+    false
+}
+
+@inline(never)
+priv fn day_prefix(iso: str) -> str {
+    if iso.is_empty() { return "-" }
+    if iso.len() <= 10 { return iso.clone() }
+    let v: view str = iso[0..10];
+    v.to_owned()
+}
+
+@inline(never)
+priv fn fmt_seconds_clock(secs_f: f64) -> str {
+    let total: u64 = if secs_f <= 0.0 { 0 } else { secs_f.to_u64() };
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    let out = std.bytes.Bytes.with_capacity(12);
+    if h > 0 {
+        out.push_u64(h);
+        out.push_byte(58);
+        if m < 10 { out.push_byte(48) }
+        out.push_u64(m);
+        out.push_byte(58);
+        if s < 10 { out.push_byte(48) }
+        out.push_u64(s)
+    } else {
+        out.push_u64(m);
+        out.push_byte(58);
+        if s < 10 { out.push_byte(48) }
+        out.push_u64(s)
+    }
+    out.into_str_lossy()
+}
+
+@inline(never)
+priv fn push_u64_commas(mut out: std.bytes.Bytes, n: u64) {
+    let raw = std.bytes.Bytes.with_capacity(24);
+    raw.push_u64(n);
+    let digits = raw.view_of();
+    let total = digits.len();
+    loop (i: u64 = 0) {
+        if i >= total { break }
+        if i > 0 && (total - i) % 3 == 0 { out.push_byte(44) }
+        out.push_byte(digits[i]);
+        continue(i + 1)
+    }
+}
+
+@inline(never)
+priv fn push_pad_start_str(mut out: std.bytes.Bytes, s: str, width: u64) {
+    if s.len() < width {
+        let pad = width - s.len();
+        loop (i: u64 = 0) {
+            if i >= pad { break }
+            out.push_byte(32);
+            continue(i + 1)
+        }
+    }
+    out.push_str(s)
+}
+
+@inline(never)
+priv fn push_pad_end_str(mut out: std.bytes.Bytes, s: str, width: u64) {
+    out.push_str(s);
+    if s.len() < width {
+        let pad = width - s.len();
+        loop (i: u64 = 0) {
+            if i >= pad { break }
+            out.push_byte(32);
+            continue(i + 1)
+        }
+    }
+}
+
+@inline(never)
+priv fn push_pad_start_u64(mut out: std.bytes.Bytes, n: u64, width: u64) {
+    let tmp = std.bytes.Bytes.with_capacity(24);
+    tmp.push_u64(n);
+    if tmp.len() < width {
+        let pad = width - tmp.len();
+        loop (i: u64 = 0) {
+            if i >= pad { break }
+            out.push_byte(32);
+            continue(i + 1)
+        }
+    }
+    out.push_bytes(tmp.view_of())
+}
+
+@inline(never)
+priv fn json_str_or(v: std.json.Value, key: str, fallback: str) -> str {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_str_view() is .Some(s) { return s.to_owned() }
+    }
+    fallback.clone()
+}
+
+@inline(never)
+priv fn json_str_opt(v: std.json.Value, key: str) -> Option<str> {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_str_view() is .Some(s) { return .Some(s.to_owned()) }
+    }
+    .None
+}
+
+@inline(never)
+priv fn json_f64_or(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_f64() is .Some(n) { return n }
+    }
+    fallback
+}
+
+@inline(never)
+priv fn json_u64_opt(v: std.json.Value, key: str) -> Option<u64> {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_u64() is .Some(n) { return .Some(n) }
+    }
+    .None
+}
+
+@inline(never)
+priv fn json_i64_opt(v: std.json.Value, key: str) -> Option<i64> {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_i64() is .Some(n) { return .Some(n) }
+    }
+    .None
+}
+
+@inline(never)
+priv fn json_bool_or(v: std.json.Value, key: str, fallback: bool) -> bool {
+    let field = v.get_view(key);
+    if field is .Some(f) {
+        if f.as_bool() is .Some(b) { return b }
+    }
+    fallback
+}
+
+priv struct UsageDetail {
+    code: str
+    msg: str
+    hint: str
+    cmd_name: str
+}
+
+@inline(never)
+priv fn usage_error(d: UsageDetail, json_mode: bool, one_line: bool) -> CliResult {
+    let more = if d.cmd_name.is_empty() { "run: arcmira --help" } else { "run: arcmira ${d.cmd_name} --help" };
+    if json_mode {
+        let out = std.bytes.Bytes.with_capacity(256);
+        out.push_str("{\"error\":{\"type\":\"usage_error\",\"code\":");
+        std.json.push_str(mut out, d.code);
+        out.push_str(",\"message\":");
+        std.json.push_str(mut out, d.msg);
+        if !one_line {
+            let h = if d.hint.is_empty() { more } else { d.hint };
+            out.push_str(",\"hint\":");
+            std.json.push_str(mut out, h)
+        }
+        out.push_str("}}");
+        return CliResult { code: 2, stdout: "", stderr: out.into_str_lossy() }
+    }
+    if one_line {
+        return CliResult { code: 2, stdout: "", stderr: d.msg.clone() }
+    }
+    let out = std.bytes.Bytes.with_capacity(256);
+    out.push_str("error: ");
+    out.push_str(d.msg);
+    if !d.hint.is_empty() {
+        out.push_byte(10);
+        out.push_str(d.hint)
+    }
+    out.push_byte(10);
+    out.push_str(more);
+    CliResult { code: 2, stdout: "", stderr: out.into_str_lossy() }
+}
+
+@inline(never)
+priv fn usage_err(code: str, msg: str, json_mode: bool, cmd: str) -> CliResult {
+    usage_error(UsageDetail { code: code.clone(), msg: msg.clone(), hint: "", cmd_name: cmd.clone() }, json_mode, false)
+}
+
+@inline(never)
+priv fn usage_err_hint(code: str, msg: str, json_mode: bool, hint: str, cmd: str) -> CliResult {
+    usage_error(UsageDetail { code: code.clone(), msg: msg.clone(), hint: hint.clone(), cmd_name: cmd.clone() }, json_mode, false)
+}
+
+priv fn usage_err_oneline(code: str, msg: str, json_mode: bool) -> CliResult {
+    usage_error(UsageDetail { code: code.clone(), msg: msg.clone(), hint: "", cmd_name: "" }, json_mode, true)
+}
+
+@inline(never)
+priv fn format_network_error(base_url: str, detail: str, json_mode: bool) -> CliResult {
+    let msg = "could not reach ${base_url}: ${detail}";
+    if json_mode {
+        let out = std.bytes.Bytes.with_capacity(256);
+        out.push_str("{\"error\":{\"type\":\"network_error\",\"code\":\"request_failed\",\"message\":");
+        std.json.push_str(mut out, msg);
+        out.push_str("}}");
+        return CliResult { code: 1, stdout: "", stderr: out.into_str_lossy() }
+    }
+    CliResult {
+        code: 1,
+        stdout: "",
+        stderr: "error: ${msg}\ncheck the network, or --base-url / ARCMIRA_BASE_URL"
+    }
+}
+
+@inline(never)
+priv fn format_http_error(resp: HttpResponse, json_mode: bool) -> CliResult {
+    let b: [u8] = resp.body;
+    let parsed_res = try std.json.Value.parse_bytes(b);
+    if parsed_res is .Ok(doc) {
+        let err_opt = doc.get_view("error");
+        if err_opt is .Some(detail) && detail.is_object() {
+            let body_req_id = json_str_or(detail, "request_id", "");
+            let req_id = if !body_req_id.is_empty() { body_req_id } else { resp.request_id.clone() };
+            if json_mode {
+                if !body_req_id.is_empty() || req_id.is_empty() {
+                    return CliResult { code: 1, stdout: "", stderr: doc.encode() }
+                }
+                // Inject header request_id when body omitted it
+                let raw_compact = doc.encode();
+                if raw_compact.ends_with("}}") {
+                    let prefix: view str = raw_compact[0..raw_compact.len() - 2];
+                    let out = std.bytes.Bytes.with_capacity(raw_compact.len() + req_id.len() + 24);
+                    out.push_str(prefix.to_owned());
+                    out.push_str(",\"request_id\":");
+                    std.json.push_str(mut out, req_id);
+                    out.push_str("}}");
+                    return CliResult { code: 1, stdout: "", stderr: out.into_str_lossy() }
+                }
+                return CliResult { code: 1, stdout: "", stderr: raw_compact }
+            }
+            let err_type = json_str_or(detail, "type", "api_error");
+            let err_code = json_str_or(detail, "code", "error");
+            let err_msg = json_str_or(detail, "message", "");
+            let out = std.bytes.Bytes.with_capacity(512);
+            out.push_str("error ");
+            out.push_u64(resp.status);
+            out.push_byte(32);
+            out.push_str(err_type);
+            out.push_byte(32);
+            out.push_str(err_code);
+            out.push_str(": ");
+            out.push_str(err_msg);
+
+            if detail.get_view("details") is .Some(details_v) {
+                if details_v.get_view("quote") is .Some(q) && q.is_object() {
+                    if json_u64_opt(q, "rows") is .Some(rows) {
+                        out.push_str("\nquote: ");
+                        out.push_u64(rows);
+                        out.push_str(" rows");
+                        if q.get_view("charge") is .Some(ch) && ch.is_object() {
+                            if json_u64_opt(ch, "amount") is .Some(amt) {
+                                let unit = json_str_or(ch, "unit", "credits");
+                                let from_src = json_str_or(ch, "from", "");
+                                out.push_str(", ");
+                                out.push_u64(amt);
+                                out.push_byte(32);
+                                out.push_str(unit);
+                                out.push_str(" from ");
+                                out.push_str(from_src)
+                            }
+                        }
+                    }
+                }
+            }
+
+            let has_unlock = false;
+            if detail.get_view("unlock") is .Some(u) && u.is_object() {
+                let u_url = json_str_or(u, "url", "");
+                if !u_url.is_empty() {
+                    out.push_str("\nunlock: ");
+                    out.push_str(u_url);
+                    has_unlock = true
+                }
+            }
+            if !has_unlock {
+                let doc_url = json_str_or(detail, "doc_url", "");
+                if !doc_url.is_empty() {
+                    out.push_str("\ndocs: ");
+                    out.push_str(doc_url)
+                }
+            }
+            if !req_id.is_empty() {
+                out.push_str("\nrequest_id: ");
+                out.push_str(req_id)
+            }
+            if resp.status == 401 {
+                out.push_str("\ntry: arcmira login")
+            } else if has_ascii_sub(err_code, "entity") || has_ascii_sub(err_code, "channel") || has_ascii_sub(err_code, "id_required") {
+                out.push_str("\ntry: arcmira resolve \"<name>\" and pass the id it prints")
+            }
+            return CliResult { code: 1, stdout: "", stderr: out.into_str_lossy() }
+        }
+    }
+    if json_mode {
+        let out = std.bytes.Bytes.with_capacity(256);
+        out.push_str("{\"error\":{\"type\":\"api_error\",\"code\":\"http_");
+        out.push_u64(resp.status);
+        out.push_str("\",\"message\":");
+        std.json.push_str(mut out, resp.body);
+        if !resp.request_id.is_empty() {
+            out.push_str(",\"request_id\":");
+            std.json.push_str(mut out, resp.request_id)
+        }
+        out.push_str("}}");
+        return CliResult { code: 1, stdout: "", stderr: out.into_str_lossy() }
+    }
+    CliResult { code: 1, stdout: "", stderr: "error ${resp.status}: ${resp.body}" }
+}
+
+priv fn push_next_page_note(mut err: std.bytes.Bytes, doc: std.json.Value, raw_args: [str]) {
+    if !json_bool_or(doc, "has_more", false) { return }
+    let .Some(cursor) = json_str_opt(doc, "next_cursor") else { return };
+    if cursor.is_empty() { return }
+    if !err.is_empty() { err.push_byte(10) }
+    err.push_str("more rows: arcmira");
+    let total = raw_args.len();
+    loop (i: u64 = 0) {
+        if i >= total { break }
+        let a = raw_args[i];
+        if a == "--cursor" || a == "--key" {
+            continue(i + 2)
+        }
+        if a.starts_with("--cursor=") || a.starts_with("--key=") {
+            continue(i + 1)
+        }
+        err.push_byte(32);
+        if has_ascii_byte(a, 32) || has_ascii_byte(a, 9) {
+            std.json.push_str(mut err, a)
+        } else {
+            err.push_str(a)
+        }
+        continue(i + 1)
+    }
+    err.push_str(" --cursor ");
+    err.push_str(cursor)
+}
+
+priv fn check_window_cut(doc: std.json.Value, sent_before: str, mut err: std.bytes.Bytes) {
+    let win_opt = doc.get_view("window");
+    let .Some(win) = win_opt else { return };
+    let .Some(wb) = json_str_opt(win, "before") else { return };
+    if wb.is_empty() { return }
+    let cut = sent_before.is_empty() || wb < sent_before;
+    if cut {
+        if !err.is_empty() { err.push_byte(10) }
+        err.push_str("Results stop at media published before ");
+        err.push_str(day_prefix(wb));
+        err.push_str(", where your plan's window ends.")
+    }
+}
+
+@inline(never)
+priv fn format_search_human(body: str, only_sponsored_kind: bool, sent_before: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid search response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    let err = std.bytes.Bytes.new();
+    let chunks_opt = doc.get_view("chunks");
+    if chunks_opt is .Some(chunks) && chunks.len() > 0 {
+        let count = chunks.len();
+        loop (i: u64 = 0) {
+            if i >= count { break }
+            if chunks.at_view(i) is .Some(c) {
+                let score = json_f64_or(c, "score", 0.0);
+                let sponsored = json_bool_or(c, "sponsored", false) || only_sponsored_kind;
+                let chan_name = json_str_opt(c, "channel_name") ?? json_str_opt(c, "channel_id") ?? "-";
+                let pub_at = day_prefix(json_str_or(c, "published_at", ""));
+                let watch_url = json_str_or(c, "watch_url", "");
+                let text = json_str_or(c, "text", "");
+
+                out.push_str(std.text.fmt_f64_fixed(score, 3));
+                out.push_str("  ");
+                if sponsored { out.push_str("[SPONSORED]  ") }
+                out.push_str(chan_name);
+                out.push_str("  ");
+                out.push_str(pub_at);
+                out.push_str("  ");
+                out.push_str(watch_url);
+                out.push_str("\n  ");
+                out.push_str(text);
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str("No hits in the index.\n")
+    }
+    check_window_cut(doc, sent_before, mut err);
+    if doc.get_view("access") is .Some(acc) && acc.is_object() {
+        let msg = json_str_or(acc, "message", "");
+        if !msg.is_empty() {
+            if !err.is_empty() { err.push_byte(10) }
+            err.push_str(msg)
+        }
+    }
+    if doc.get_view("search_index") is .Some(si) && si.is_object() {
+        if json_str_or(si, "state", "") == "catching_up" {
+            let mb = json_str_or(si, "missing_before", "");
+            if !mb.is_empty() {
+                if !err.is_empty() { err.push_byte(10) }
+                err.push_str("Transcripts published before ");
+                err.push_str(mb);
+                err.push_str(" are still being added to search.")
+            }
+        }
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+priv fn push_entity_row_line(mut out: std.bytes.Bytes, row: std.json.Value) {
+    out.push_str(json_str_or(row, "id", ""));
+    out.push_str("  ");
+    out.push_str(json_str_or(row, "type", ""));
+    out.push_str("  ");
+    out.push_str(json_str_or(row, "name", ""));
+    if json_str_opt(row, "youtube_channel_id") is .Some(yc) && !yc.is_empty() {
+        out.push_str("  ");
+        out.push_str(yc)
+    }
+}
+
+@inline(never)
+priv fn format_resolve_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid resolve response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    let err = std.bytes.Bytes.new();
+    let picked_id = "";
+    let is_ask = false;
+
+    if doc.get_view("best") is .Some(best) && best.is_object() {
+        picked_id = json_str_or(best, "id", "");
+        push_entity_row_line(mut out, best);
+        if json_str_opt(best, "page") is .Some(pg) && !pg.is_empty() {
+            out.push_str("  ");
+            out.push_str(pg)
+        }
+        out.push_byte(10)
+    } else if doc.get_view("suggested") is .Some(sug) && sug.is_object() {
+        picked_id = json_str_or(sug, "id", "");
+        push_entity_row_line(mut out, sug);
+        if json_str_opt(sug, "page") is .Some(pg) && !pg.is_empty() {
+            out.push_str("  ");
+            out.push_str(pg)
+        }
+        out.push_str("\nAssumed: ");
+        out.push_str(json_str_or(sug, "name", ""));
+        out.push_str(" (");
+        out.push_str(json_str_or(sug, "type", ""));
+        out.push_str("), because ");
+        out.push_str(json_str_or(sug, "evidence", ""));
+        out.push_str(". Say so when you use it, or pass --context to be sure.\n")
+    } else if doc.get_view("ask") is .Some(ask) && ask.is_object() {
+        is_ask = true;
+        out.push_str(json_str_or(ask, "question", ""));
+        out.push_byte(10);
+        if ask.get_view("options") is .Some(opts) {
+            let n = opts.len();
+            loop (i: u64 = 0) {
+                if i >= n { break }
+                if opts.at_view(i) is .Some(o) {
+                    out.push_str("  ");
+                    out.push_str(json_str_or(o, "id", ""));
+                    out.push_str("  ");
+                    out.push_str(json_str_or(o, "label", ""));
+                    out.push_byte(10)
+                }
+                continue(i + 1)
+            }
+        }
+        out.push_str("Pick one id, or pass --context with what you mean.\n")
+    } else {
+        return CliResult { code: 0, stdout: "No entity matches.\n", stderr: "" }
+    }
+
+    if !is_ask {
+        if doc.get_view("candidates") is .Some(cands) {
+            let n = cands.len();
+            let started = false;
+            loop (i: u64 = 0) {
+                if i >= n { break }
+                if cands.at_view(i) is .Some(c) && c.is_object() {
+                    let cid = json_str_or(c, "id", "");
+                    if cid != picked_id {
+                        if !started {
+                            err.push_str("Other matches:");
+                            started = true
+                        }
+                        err.push_str("\n  ");
+                        push_entity_row_line(mut err, c)
+                    }
+                }
+                continue(i + 1)
+            }
+        }
+    }
+
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+priv struct SpeakerEntry {
+    id: u64
+    name: str
+}
+
+priv fn lookup_speaker(speakers: [SpeakerEntry], sid: u64) -> Option<view str> {
+    loop (i: u64 = 0) {
+        if i >= speakers.len() { break }
+        if speakers[i].id == sid { return .Some(speakers[i].name) }
+        continue(i + 1)
+    }
+    .None
+}
+
+@inline(never)
+priv fn format_transcript_result(body: str, json_mode: bool, mut out_buf: std.bytes.Bytes) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => {
+            if json_mode {
+                write_pretty_json_line(body, mut out_buf);
+                return CliResult { code: 0, stdout: "", stderr: "" }
+            }
+            return CliResult { code: 1, stdout: "", stderr: "invalid transcript response" }
+        }
+    };
+    let state = json_str_or(doc, "state", "ready");
+    if json_mode { write_pretty_json_line(body, mut out_buf) }
+
+    if state == "failed" {
+        let vid = json_str_or(doc, "video_id", "");
+        let la_status = "refunded";
+        let la_error = "";
+        if doc.get_view("last_attempt") is .Some(la) && la.is_object() {
+            la_status = json_str_or(la, "status", "refunded");
+            la_error = json_str_or(la, "error", "")
+        }
+        let clean_err = if la_error.ends_with(".") {
+            let v: view str = la_error[0..la_error.len() - 1];
+            v.to_owned()
+        } else {
+            la_error
+        };
+        let verb = if la_status == "failed" { "failed" } else { "was refunded" };
+        let next = if la_status == "refund_pending" {
+            "Its refund is still settling; try again later."
+        } else {
+            "Run it again with --retry to transcribe it again, which uses credits again."
+        };
+        let note_msg = "The last Arcmira transcription of ${vid} ${verb} (${clean_err}). ${next}";
+        return CliResult { code: 1, stdout: "", stderr: note_msg }
+    }
+
+    if state != "ready" {
+        let vid = json_str_or(doc, "video_id", "");
+        let job_status = "queued";
+        let eta_str = "";
+        if doc.get_view("job") is .Some(job) && job.is_object() {
+            job_status = json_str_or(job, "status", "queued");
+            if json_u64_opt(job, "eta_seconds") is .Some(eta_s) {
+                let mins_raw = (eta_s + 30) / 60;
+                let mins = if mins_raw < 1 { 1 } else { mins_raw };
+                eta_str = ", about ${mins} min left"
+            }
+        }
+        let note_msg = "Arcmira transcript for ${vid} is still ${job_status}${eta_str}. Run the same command again later; it reads this job and never uses credits twice.";
+        return CliResult { code: 4, stdout: "", stderr: note_msg }
+    }
+
+    if json_mode {
+        return CliResult { code: 0, stdout: "", stderr: "" }
+    }
+
+    let speakers = Vec.new<SpeakerEntry>();
+    if doc.get_view("speakers") is .Some(spks) {
+        let sn = spks.len();
+        loop (i: u64 = 0) {
+            if i >= sn { break }
+            if spks.at_view(i) is .Some(s) && s.is_object() {
+                if json_u64_opt(s, "id") is .Some(sid) {
+                    speakers.push(SpeakerEntry { id: sid, name: json_str_or(s, "name", "Speaker ${sid}") })
+                }
+            }
+            continue(i + 1)
+        }
+    }
+
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    if doc.get_view("lines") is .Some(lines) {
+        let ln = lines.len();
+        loop (i: u64 = 0) {
+            if i >= ln { break }
+            if lines.at_view(i) is .Some(line) && line.is_object() {
+                out.push_byte(91);
+                out.push_str(fmt_seconds_clock(json_f64_or(line, "start", 0.0)));
+                out.push_str("] ");
+                if json_u64_opt(line, "speaker") is .Some(sid) {
+                    if lookup_speaker(speakers.view_of(), sid) is .Some(name) {
+                        out.push_str(name.to_owned())
+                    } else {
+                        out.push_str("Speaker ");
+                        out.push_u64(sid)
+                    }
+                    out.push_str(": ")
+                }
+                out.push_str(json_str_or(line, "text", ""));
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    }
+    if doc.get_view("paragraphs") is .Some(paras) {
+        let pn = paras.len();
+        loop (i: u64 = 0) {
+            if i >= pn { break }
+            if paras.at_view(i) is .Some(p) && p.is_object() {
+                if json_u64_opt(p, "speaker") is .Some(sid) {
+                    if lookup_speaker(speakers.view_of(), sid) is .Some(name) {
+                        out.push_str(name.to_owned())
+                    } else {
+                        out.push_str("Speaker ");
+                        out.push_u64(sid)
+                    }
+                    out.push_str(": ")
+                }
+                out.push_str(json_str_or(p, "text", ""));
+                out.push_str("\n\n")
+            }
+            continue(i + 1)
+        }
+    }
+
+    let title = "";
+    let vid_id = "";
+    if doc.get_view("video") is .Some(v) && v.is_object() {
+        title = json_str_or(v, "title", "");
+        vid_id = json_str_or(v, "id", "")
+    }
+    let label = if !title.is_empty() { title } else { vid_id };
+    let quality = json_str_or(doc, "quality", "");
+    let lang = json_str_or(doc, "language", "");
+    let rows_billed = json_u64_opt(doc, "rows_billed") ?? 0;
+    let credits = rows_billed * 4;
+    let err = std.bytes.Bytes.with_capacity(128);
+    err.push_str(label);
+    err.push_str("  ");
+    err.push_str(quality);
+    err.push_str("  ");
+    err.push_str(lang);
+    err.push_str("  ");
+    push_u64_commas(mut err, credits);
+    err.push_str(" credits");
+
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+@inline(never)
+priv fn format_mentions_human(body: str, sent_before: str, raw_args: [str]) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid mentions response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    let err = std.bytes.Bytes.new();
+    if doc.get_view("mentions") is .Some(mentions) && mentions.len() > 0 {
+        let n = mentions.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if mentions.at_view(i) is .Some(m) && m.is_object() {
+                let is_sponsored = false;
+                if m.get_view("recommendations") is .Some(recs) && recs.is_object() {
+                    if recs.get_view("items") is .Some(items) {
+                        let rn = items.len();
+                        loop (j: u64 = 0) {
+                            if j >= rn { break }
+                            if items.at_view(j) is .Some(it) && json_str_or(it, "class", "") == "sponsored" {
+                                is_sponsored = true;
+                                break
+                            }
+                            continue(j + 1)
+                        }
+                    }
+                }
+                let pub_at = "-";
+                let chan = "-";
+                let title = "";
+                if m.get_view("media") is .Some(media) && media.is_object() {
+                    pub_at = day_prefix(json_str_or(media, "published_at", ""));
+                    let sc_name: Option<str> = if media.get_view("source_channel") is .Some(sc) && sc.is_object() {
+                        json_str_opt(sc, "name")
+                    } else { .None };
+                    chan = sc_name ?? json_str_opt(media, "channel_id") ?? "-";
+                    title = json_str_opt(media, "title") ?? json_str_or(media, "video_id", "")
+                }
+                let clk = fmt_seconds_clock(json_f64_or(m, "start_seconds", 0.0));
+                out.push_str(pub_at);
+                out.push_str("  ");
+                push_pad_start_str(mut out, clk, 7);
+                out.push_str("  ");
+                if is_sponsored { out.push_str("[SPONSORED]  ") }
+                out.push_str(chan);
+                out.push_str("  ");
+                out.push_str(title);
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str("No mentions in the index.\n")
+    }
+    check_window_cut(doc, sent_before, mut err);
+    push_next_page_note(mut err, doc, raw_args);
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+priv fn push_signed_f64_pct(mut out: std.bytes.Bytes, v: std.json.Value, key: str) {
+    if v.get_view(key) is .Some(f) {
+        if f.as_f64() is .Some(pct) {
+            if pct > 0.0 { out.push_byte(43) }
+            let tmp: str = "";
+            std.text.push_f64_shortest_compact(mut tmp, pct);
+            out.push_str(tmp);
+            out.push_byte(37);
+            return
+        }
+    }
+    out.push_str("n/a")
+}
+
+priv fn push_signed_i64_parens(mut out: std.bytes.Bytes, v: std.json.Value, key: str) {
+    if json_i64_opt(v, key) is .Some(n) {
+        out.push_str(" (");
+        if n > 0 { out.push_byte(43) }
+        out.push_i64(n);
+        out.push_byte(41)
+    }
+}
+
+@inline(never)
+priv fn format_momentum_human(bodies: [str]) -> CliResult {
+    let out = std.bytes.Bytes.with_capacity(512);
+    loop (bi: u64 = 0) {
+        if bi >= bodies.len() { break }
+        let b: [u8] = bodies[bi];
+        let doc = std.json.Value.parse_bytes(b) catch {
+            std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid momentum response" }
+        };
+        let ename = "";
+        let eid = "";
+        if doc.get_view("entity") is .Some(ent) && ent.is_object() {
+            ename = json_str_or(ent, "name", "");
+            eid = json_str_or(ent, "id", "")
+        }
+        let verdict = json_str_or(doc, "verdict", "");
+        let days: u64 = 30;
+        let wbefore = "-";
+        if doc.get_view("window") is .Some(win) && win.is_object() {
+            days = json_u64_opt(win, "days") ?? 30;
+            wbefore = day_prefix(json_str_or(win, "before", ""))
+        }
+
+        out.push_str(ename);
+        out.push_str(" (");
+        out.push_str(eid);
+        out.push_str("): ");
+        out.push_str(verdict);
+        out.push_str("  ");
+        out.push_u64(days);
+        out.push_str(" days to ");
+        out.push_str(wbefore);
+        out.push_str("  ");
+
+        if doc.get_view("volume") is .Some(vol) && vol.is_object() {
+            let sep = false;
+            if days != 30 && json_i64_opt(vol, "mentions_window") is .Some(mw) {
+                out.push_str("mentions_window=");
+                out.push_i64(mw);
+                sep = true;
+                if json_i64_opt(vol, "mentions_prior_window") is .Some(mpw) {
+                    out.push_str("  mentions_prior_window=");
+                    out.push_i64(mpw)
+                }
+                out.push_str("  delta_window=");
+                push_signed_f64_pct(mut out, vol, "delta_window_pct");
+                push_signed_i64_parens(mut out, vol, "delta_window_absolute");
+                if json_i64_opt(vol, "mentions_7d") is .Some(m7) {
+                    out.push_str("  mentions_7d=");
+                    out.push_i64(m7)
+                }
+                if json_i64_opt(vol, "total") is .Some(tot) {
+                    out.push_str("  total=");
+                    out.push_i64(tot)
+                }
+            } else {
+                if json_i64_opt(vol, "mentions_30d") is .Some(m30) {
+                    out.push_str("mentions_30d=");
+                    out.push_i64(m30);
+                    sep = true
+                }
+                if json_i64_opt(vol, "mentions_prior_30d") is .Some(mp30) {
+                    if sep { out.push_str("  ") }
+                    out.push_str("mentions_prior_30d=");
+                    out.push_i64(mp30);
+                    sep = true
+                }
+                if vol.get_view("delta_30d_pct").is_some() || vol.get_view("delta_30d_absolute").is_some() {
+                    if sep { out.push_str("  ") }
+                    out.push_str("delta_30d=");
+                    push_signed_f64_pct(mut out, vol, "delta_30d_pct");
+                    push_signed_i64_parens(mut out, vol, "delta_30d_absolute");
+                    sep = true
+                }
+                if json_i64_opt(vol, "mentions_7d") is .Some(m7) {
+                    if sep { out.push_str("  ") }
+                    out.push_str("mentions_7d=");
+                    out.push_i64(m7);
+                    sep = true
+                }
+                if json_i64_opt(vol, "mentions_90d") is .Some(m90) {
+                    if sep { out.push_str("  ") }
+                    out.push_str("mentions_90d=");
+                    out.push_i64(m90);
+                    sep = true
+                }
+                if json_i64_opt(vol, "total") is .Some(tot) {
+                    if sep { out.push_str("  ") }
+                    out.push_str("total=");
+                    out.push_i64(tot)
+                }
+            }
+        }
+        out.push_byte(10);
+
+        if doc.get_view("top_shows") is .Some(shows) {
+            let sn = if shows.len() < 5 { shows.len() } else { 5 };
+            loop (si: u64 = 0) {
+                if si >= sn { break }
+                if shows.at_view(si) is .Some(s) && s.is_object() {
+                    out.push_str("  ");
+                    push_pad_start_u64(mut out, json_u64_opt(s, "mentions") ?? 0, 5);
+                    out.push_str("  ");
+                    out.push_str(json_str_opt(s, "channel_name") ?? json_str_or(s, "channel_id", ""));
+                    out.push_byte(10)
+                }
+                continue(si + 1)
+            }
+        }
+        if doc.get_view("paid_vs_organic") is .Some(pvo) && pvo.is_object() {
+            out.push_str("  paid vs organic: ad reads ");
+            out.push_u64(json_u64_opt(pvo, "ad_reads") ?? 0);
+            out.push_str(", endorsements ");
+            out.push_u64(json_u64_opt(pvo, "endorsements") ?? 0);
+            out.push_str(", organic ");
+            out.push_u64(json_u64_opt(pvo, "organic") ?? 0);
+            out.push_byte(10)
+        }
+        if json_str_opt(doc, "note") is .Some(nt) && !nt.is_empty() {
+            out.push_str("  note: ");
+            out.push_str(nt);
+            out.push_byte(10)
+        }
+        continue(bi + 1)
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_recommendations_human(body: str, sent_before: str, raw_args: [str]) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid recommendations response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    let err = std.bytes.Bytes.new();
+    if doc.get_view("recommendations") is .Some(recs) && recs.len() > 0 {
+        let n = recs.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if recs.at_view(i) is .Some(x) && x.is_object() {
+                let pub_at = "-";
+                let chan = "-";
+                let title = "";
+                if x.get_view("media") is .Some(media) && media.is_object() {
+                    pub_at = day_prefix(json_str_or(media, "published_at", ""));
+                    let sc_name: Option<str> = if media.get_view("source_channel") is .Some(sc) && sc.is_object() {
+                        json_str_opt(sc, "name")
+                    } else { .None };
+                    chan = sc_name ?? json_str_opt(media, "channel_id") ?? "-";
+                    title = json_str_opt(media, "title") ?? json_str_or(media, "video_id", "")
+                }
+                out.push_str(pub_at);
+                out.push_str("  ");
+                push_pad_end_str(mut out, json_str_or(x, "class", ""), 9);
+                out.push_str("  ");
+                out.push_str(chan);
+                out.push_str("  ");
+                out.push_str(title);
+                if json_str_opt(x, "promo_code") is .Some(pc) && !pc.is_empty() {
+                    out.push_str("  code ");
+                    out.push_str(pc)
+                }
+                out.push_byte(10);
+                if json_str_opt(x, "verbatim_quote") is .Some(q) && !q.is_empty() {
+                    out.push_str("  \"");
+                    out.push_str(q);
+                    out.push_str("\"\n")
+                }
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str("No recommendations in the index.\n")
+    }
+    check_window_cut(doc, sent_before, mut err);
+    push_next_page_note(mut err, doc, raw_args);
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+@inline(never)
+priv fn format_sponsors_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid sponsors response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    let err = std.bytes.Bytes.new();
+    let ch_name = "";
+    if doc.get_view("channel") is .Some(ch) && ch.is_object() {
+        ch_name = json_str_opt(ch, "name") ?? json_str_or(ch, "youtube_channel_id", "")
+    }
+    let meta_cnt: u64 = 0;
+    let meta_tot: u64 = 0;
+    if doc.get_view("meta") is .Some(meta) && meta.is_object() {
+        meta_cnt = json_u64_opt(meta, "count") ?? 0;
+        meta_tot = json_u64_opt(meta, "total") ?? 0
+    }
+    out.push_str(ch_name);
+    out.push_str(": ");
+    out.push_u64(meta_cnt);
+    out.push_str(" of ");
+    out.push_u64(meta_tot);
+    out.push_str(" sponsors\n");
+    if doc.get_view("sponsors") is .Some(sp) {
+        let n = sp.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if sp.at_view(i) is .Some(s) && s.is_object() {
+                push_pad_start_u64(mut out, json_u64_opt(s, "ad_reads") ?? 0, 5);
+                out.push_str(" ad reads  ");
+                let ename = if s.get_view("entity") is .Some(e) && e.is_object() { json_str_or(e, "name", "") } else { "" };
+                let st = if s.get_view("sponsor_status") is .Some(ss) && ss.is_object() { json_str_or(ss, "status", "") } else { "" };
+                out.push_str(ename);
+                out.push_str("  ");
+                out.push_str(st);
+                out.push_str("  ");
+                out.push_str(day_prefix(json_str_or(s, "first_seen", "")));
+                out.push_str(" to ");
+                out.push_str(day_prefix(json_str_or(s, "last_seen", "")));
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    }
+    if doc.get_view("access") is .Some(acc) && acc.is_object() {
+        err.push_str(json_str_or(acc, "message", ""));
+        if acc.get_view("unlock") is .Some(u) && u.is_object() {
+            if json_str_opt(u, "url") is .Some(uu) && !uu.is_empty() {
+                err.push_str("  ");
+                err.push_str(uu)
+            }
+        }
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+@inline(never)
+priv fn format_episodes_human(body: str, raw_args: [str]) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid episodes response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    let err = std.bytes.Bytes.new();
+    if doc.get_view("episodes") is .Some(eps) && eps.len() > 0 {
+        let n = eps.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if eps.at_view(i) is .Some(e) && e.is_object() {
+                out.push_str(day_prefix(json_str_or(e, "published_at", "")));
+                out.push_str("  ");
+                out.push_str(json_str_or(e, "video_id", ""));
+                out.push_str("  ");
+                push_pad_start_str(mut out, fmt_seconds_clock(json_f64_or(e, "duration_seconds", 0.0)), 7);
+                out.push_str("  ");
+                out.push_str(json_str_or(e, "title", ""));
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+        err.push_str("indexed through ");
+        err.push_str(day_prefix(json_str_or(doc, "indexed_through", "")));
+        if json_u64_opt(doc, "index_age_days") is .Some(age) {
+            err.push_str(" (");
+            err.push_u64(age);
+            err.push_str(" days ago)")
+        }
+        push_next_page_note(mut err, doc, raw_args)
+    } else {
+        out.push_str("Nothing indexed for this channel.\n")
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: err.into_str_lossy() }
+}
+
+@inline(never)
+priv fn format_occurrences_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid occurrences response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(body.len());
+    if doc.get_view("rows") is .Some(rows) && rows.len() > 0 {
+        let n = rows.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if rows.at_view(i) is .Some(r) && r.is_object() {
+                push_pad_start_u64(mut out, json_u64_opt(r, "count") ?? 0, 5);
+                out.push_str(" episodes  ");
+                push_pad_start_u64(mut out, json_u64_opt(r, "occurrences") ?? 0, 6);
+                out.push_str(" times  ");
+                push_pad_end_str(mut out, json_str_or(r, "type", ""), 12);
+                out.push_str("  ");
+                out.push_str(json_str_or(r, "name", ""));
+                if json_str_opt(r, "channel_name") is .Some(cn) && !cn.is_empty() {
+                    out.push_str("  on ");
+                    out.push_str(cn)
+                }
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+        if doc.get_view("shared") is .Some(sh) && sh.len() > 0 {
+            out.push_str("shared across channels:\n");
+            let sn = sh.len();
+            loop (j: u64 = 0) {
+                if j >= sn { break }
+                if sh.at_view(j) is .Some(s) && s.is_object() {
+                    out.push_str("  ");
+                    out.push_u64(json_u64_opt(s, "channel_count") ?? 0);
+                    out.push_str(" channels  ");
+                    push_pad_end_str(mut out, json_str_or(s, "type", ""), 12);
+                    out.push_str("  ");
+                    out.push_str(json_str_or(s, "name", ""));
+                    out.push_byte(10)
+                }
+                continue(j + 1)
+            }
+        }
+    } else {
+        out.push_str("No rows.\n")
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+priv fn push_account_and_usage(mut out: std.bytes.Bytes, doc: std.json.Value) {
+    let acc_name = "";
+    let acc_kind = "";
+    if doc.get_view("account") is .Some(acc) && acc.is_object() {
+        acc_name = json_str_opt(acc, "name") ?? json_str_or(acc, "id", "");
+        acc_kind = json_str_or(acc, "kind", "")
+    }
+    let role = json_str_or(doc, "role", "");
+    out.push_str("account ");
+    out.push_str(acc_name);
+    out.push_str(" (");
+    out.push_str(acc_kind);
+    out.push_str(", ");
+    out.push_str(role);
+    out.push_byte(41)
+}
+
+priv fn push_usage_line(mut out: std.bytes.Bytes, doc: std.json.Value) {
+    if doc.get_view("usage") is .Some(u) && u.is_object() {
+        if u.get_view("credits") is .Some(c) && c.is_object() {
+            let plan_used: u64 = 0;
+            let plan_credits: Option<u64> = .None;
+            let plan_resets = "";
+            if c.get_view("plan") is .Some(pl) && pl.is_object() {
+                plan_used = json_u64_opt(pl, "used") ?? 0;
+                plan_credits = json_u64_opt(pl, "credits");
+                plan_resets = json_str_or(pl, "resets_at", "")
+            }
+            push_u64_commas(mut out, plan_used);
+            if plan_credits is .Some(pc) {
+                out.push_str(" of ");
+                push_u64_commas(mut out, pc)
+            }
+            out.push_str(" plan credits used");
+            if c.get_view("on_demand") is .Some(od) && od.is_object() {
+                if json_bool_or(od, "enabled", false) {
+                    out.push_str(", on-demand ");
+                    push_u64_commas(mut out, json_u64_opt(od, "used") ?? 0);
+                    if json_u64_opt(od, "cap_credits") is .Some(cap) {
+                        out.push_str(" of ");
+                        push_u64_commas(mut out, cap)
+                    }
+                } else {
+                    out.push_str(", on-demand off")
+                }
+            }
+            if json_u64_opt(c, "available") is .Some(avail) {
+                out.push_str(", ");
+                push_u64_commas(mut out, avail);
+                out.push_str(" available");
+                let granted = json_u64_opt(c, "granted") ?? 0;
+                if plan_credits is .Some(pc) && granted > 0 {
+                    let rem = if pc > plan_used { pc - plan_used } else { 0 };
+                    out.push_str(" (");
+                    push_u64_commas(mut out, rem);
+                    out.push_str(" plan, ");
+                    push_u64_commas(mut out, granted);
+                    out.push_str(" granted)")
+                }
+            }
+            out.push_str(", resets ");
+            out.push_str(day_prefix(plan_resets));
+            return
+        }
+        out.push_str("rows used ");
+        out.push_u64(json_u64_opt(u, "rows_used") ?? 0);
+        out.push_str(" of ");
+        out.push_u64(json_u64_opt(u, "monthly_rows") ?? 0);
+        if json_str_opt(doc, "period_resets_at") is .Some(pr) && !pr.is_empty() {
+            out.push_str(", resets ");
+            out.push_str(day_prefix(pr))
+        }
+    }
+}
+
+priv fn push_scopes(mut out: std.bytes.Bytes, doc: std.json.Value) {
+    if doc.get_view("scopes") is .Some(sc) {
+        let n = sc.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if i > 0 { out.push_byte(44) }
+            if sc.at_view(i) is .Some(s) {
+                if s.as_str_view() is .Some(sv) { out.push_str(sv.to_owned()) }
+            }
+            continue(i + 1)
+        }
+    }
+}
+
+@inline(never)
+priv fn format_status_human(body: str, key_source: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid status response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("channel") is .Some(ch) {
+        if ch.is_object() {
+            out.push_str(json_str_or(ch, "youtube_channel_id", ""));
+            out.push_str(": ");
+            out.push_u64(json_u64_opt(ch, "searchable_videos") ?? 0);
+            out.push_str(" searchable videos, indexed through ");
+            out.push_str(day_prefix(json_str_or(ch, "indexed_through", "")));
+            out.push_byte(10);
+            return CliResult { code: 0, stdout: out.into_str_lossy(), stderr: json_str_or(doc, "note", "") }
+        }
+    }
+    push_account_and_usage(mut out, doc);
+    out.push_str("  plan ");
+    out.push_str(json_str_or(doc, "tier", ""));
+    out.push_str("  ");
+    push_usage_line(mut out, doc);
+    out.push_str("  scopes ");
+    push_scopes(mut out, doc);
+    out.push_str("  key from ");
+    out.push_str(key_source);
+    out.push_byte(10);
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_whoami_human(body: str, key_source: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid whoami response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    push_account_and_usage(mut out, doc);
+    out.push_str("  plan ");
+    out.push_str(json_str_or(doc, "tier", ""));
+    out.push_str("  scopes ");
+    push_scopes(mut out, doc);
+    out.push_str("  rate limit ");
+    out.push_u64(json_u64_opt(doc, "rate_limit") ?? 0);
+    out.push_str(" a minute\n");
+    push_usage_line(mut out, doc);
+    out.push_byte(10);
+    let kind = json_str_or(doc, "credential_kind", "");
+    out.push_str(if kind == "oauth" { "oauth token" } else { "key" });
+    if json_str_opt(doc, "key_label") is .Some(kl) && !kl.is_empty() {
+        out.push_str(" \"");
+        out.push_str(kl);
+        out.push_byte(34)
+    }
+    if json_str_opt(doc, "key_id") is .Some(kid) && !kid.is_empty() {
+        out.push_byte(32);
+        out.push_str(kid)
+    }
+    if json_str_opt(doc, "email_masked") is .Some(em) && !em.is_empty() {
+        out.push_str("  as ");
+        out.push_str(em)
+    }
+    out.push_str("  from ");
+    out.push_str(key_source);
+    out.push_byte(10);
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_monitors_list_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid monitors response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("monitors") is .Some(mons) && mons.len() > 0 {
+        let n = mons.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if mons.at_view(i) is .Some(m) && m.is_object() {
+                out.push_str(json_str_or(m, "id", ""));
+                out.push_str("  ");
+                out.push_str(json_str_or(m, "name", ""));
+                out.push_str("  ");
+                out.push_str(json_str_opt(m, "notify_frequency") ?? "-");
+                out.push_str("  ");
+                out.push_u64(json_u64_opt(m, "tracker_count") ?? 0);
+                out.push_str(" trackers  ");
+                out.push_u64(json_u64_opt(m, "alerts_this_month") ?? 0);
+                out.push_str(" alerts this month");
+                if json_bool_or(m, "paused", false) { out.push_str("  paused") }
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str("No monitors. Create one: arcmira monitors create \"Fintech\" --frequency daily\n")
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_trackers_human(body: str, empty_msg: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid trackers response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("trackers") is .Some(trks) && trks.len() > 0 {
+        let n = trks.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if trks.at_view(i) is .Some(t) && t.is_object() {
+                out.push_str(json_str_or(t, "id", ""));
+                out.push_str("  ");
+                push_pad_end_str(mut out, json_str_or(t, "entity_type", ""), 12);
+                out.push_str("  ");
+                out.push_str(json_str_or(t, "entity_name", ""));
+                if json_str_opt(t, "monitor_id") is .Some(mid) && !mid.is_empty() {
+                    out.push_str("  monitor ");
+                    out.push_str(mid)
+                }
+                if json_bool_or(t, "paused", false) { out.push_str("  paused") }
+                out.push_byte(10)
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str(empty_msg);
+        out.push_byte(10)
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_monitor_mutation_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid monitor response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("monitor") is .Some(m) && m.is_object() {
+        out.push_str(json_str_or(m, "id", ""));
+        out.push_str("  ");
+        out.push_str(json_str_or(m, "name", ""));
+        out.push_str("  ");
+        out.push_str(json_str_opt(m, "notify_frequency") ?? "-");
+        out.push_str("  ");
+        out.push_u64(json_u64_opt(m, "tracker_count") ?? 0);
+        out.push_str(" trackers");
+        if json_bool_or(m, "paused", false) { out.push_str("  paused") }
+        out.push_byte(10);
+        if json_str_opt(m, "webhook_secret") is .Some(ws) && !ws.is_empty() {
+            out.push_str("webhook secret (shown once): ");
+            out.push_str(ws);
+            out.push_byte(10)
+        }
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: json_str_or(doc, "message", "") }
+}
+
+@inline(never)
+priv fn format_monitor_entities_result(body: str, json_mode: bool, mut out_buf: std.bytes.Bytes) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid monitor entities response" }
+    };
+    let all_attached = true;
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("results") is .Some(res) {
+        let n = res.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if res.at_view(i) is .Some(x) && x.is_object() {
+                let attached = json_bool_or(x, "attached", false);
+                if !attached { all_attached = false }
+                if !json_mode {
+                    let who = json_str_opt(x, "entity_id") ?? json_str_or(x, "name", "");
+                    let tid = json_str_opt(x, "tracker_id") ?? "-";
+                    out.push_str(who);
+                    out.push_str("  ");
+                    out.push_str(tid);
+                    out.push_str("  ");
+                    if attached {
+                        if json_bool_or(x, "created", false) { out.push_str("followed") } else { out.push_str("attached") }
+                    } else {
+                        out.push_str("not added: ");
+                        out.push_str(json_str_opt(x, "reason") ?? "unknown");
+                        if json_str_opt(x, "current_monitor_id") is .Some(cm) && !cm.is_empty() {
+                            out.push_str(" (monitor ");
+                            out.push_str(cm);
+                            out.push_byte(41)
+                        }
+                    }
+                    out.push_byte(10)
+                }
+            }
+            continue(i + 1)
+        }
+    }
+    let code: u8 = if all_attached { 0 } else { 1 };
+    if json_mode {
+        write_pretty_json_line(body, mut out_buf);
+        return CliResult { code: code, stdout: "", stderr: "" }
+    }
+    CliResult { code: code, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_slack_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid slack integrations response" }
+    };
+    let out = std.bytes.Bytes.with_capacity(256);
+    if doc.get_view("integrations") is .Some(ints) && ints.len() > 0 {
+        let n = ints.len();
+        loop (i: u64 = 0) {
+            if i >= n { break }
+            if ints.at_view(i) is .Some(w) && w.is_object() {
+                let def_ch = json_str_or(w, "default_channel_id", "");
+                out.push_str(json_str_or(w, "id", ""));
+                out.push_str("  ");
+                out.push_str(json_str_or(w, "team_name", ""));
+                out.push_byte(10);
+                if w.get_view("channels") is .Some(chs) {
+                    let cn = chs.len();
+                    loop (j: u64 = 0) {
+                        if j >= cn { break }
+                        if chs.at_view(j) is .Some(ch) && ch.is_object() {
+                            let cid = json_str_or(ch, "id", "");
+                            out.push_str("  ");
+                            out.push_str(cid);
+                            out.push_str("  ");
+                            out.push_str(json_str_or(ch, "name", ""));
+                            if !def_ch.is_empty() && cid == def_ch {
+                                out.push_str("  (default)")
+                            }
+                            out.push_byte(10)
+                        }
+                        continue(j + 1)
+                    }
+                }
+            }
+            continue(i + 1)
+        }
+    } else {
+        out.push_str("No Slack workspace connected. Connect one at https://arcmira.com/dashboard\n")
+    }
+    CliResult { code: 0, stdout: out.into_str_lossy(), stderr: "" }
+}
+
+@inline(never)
+priv fn format_feedback_human(body: str) -> CliResult {
+    let b: [u8] = body;
+    let doc = std.json.Value.parse_bytes(b) catch {
+        std.json.Bad { .. } => return CliResult { code: 1, stdout: "", stderr: "invalid feedback response" }
+    };
+    let fid = json_str_or(doc, "feedback_id", "");
+    let cat_part = "";
+    if doc.get_view("query") is .Some(q) && q.is_object() {
+        if json_str_opt(q, "category") is .Some(cat) && !cat.is_empty() {
+            cat_part = " (${cat})"
+        }
+    }
+    CliResult {
+        code: 0,
+        stdout: "Logged ${fid}${cat_part}. Read status: arcmira api GET /v1/feedback/${fid}\n",
+        stderr: ""
+    }
+}

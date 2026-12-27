@@ -1,0 +1,1276 @@
+namespace arcmira
+
+priv struct FlagEntry {
+    key: str
+    val: str
+}
+
+priv struct ParsedArgs {
+    positionals: Vec<str>
+    flags: Vec<FlagEntry>
+    bools: Vec<str>
+    error: str
+    error_code: str
+}
+
+priv fn version_text() -> str {
+    "0.6.5\n"
+}
+
+priv fn top_help_text() -> str {
+    "arcmira <command> [options]\n\nSearch the spoken web from the command line.\n\nData commands (they mirror the Arcmira MCP client; filters take ids, arcmira resolve finds them):\n  search              Search spoken transcript passages for one topic or phrase, or browse newest passages by speaker, entity, or channel.\n  resolve             Turn a name into one entity id: the best match, an assumed pick with its reason, or options to choose from.\n  mentions            Catalog rows of where an entity was mentioned, newest first.\n  momentum            Spoken-web heat for one to four entities: volume in a window of days against the same number of days before it. 10 credits per entity.\n  sponsors            Recurring sponsors of a YouTube channel from the ad-read rollup.\n  recommendations     Who recommends an entity on air, and whether they were paid.\n  episodes            The newest indexed videos of a YouTube channel.\n  transcripts get     Full transcript of one YouTube video from its URL or id.\n  transcripts quote   Free whole-video Arcmira transcript price, in credits, before you read it.\n  occurrences         Ranked counts of which entities a set of channels or videos mention.\n  status              Your account, key and plan, or what the index holds for a channel.\n\nFollow and alert (these change the account):\n  trackers create     Follow an exact name in a monitor. Alerts fire when newly analyzed media mention it, even before Arcmira has indexed it.\n  trackers list       Every name the account follows.\n  monitors list       The account's monitors: groups of followed names that alert together.\n  monitors create     Create a monitor and choose how it alerts: email, webhook or Slack.\n  monitors update     Rename, pause, resume or change how a monitor alerts.\n  monitors trackers   The names one monitor follows.\n  monitors add        Follow indexed entities by id on a monitor, creating a tracker for each.\n  monitors attach     Move existing trackers onto a monitor.\n  integrations slack  Connected Slack workspaces and their channels, for monitors create --slack-integration.\n\nAccount:\n  login               Get a key by email, or save one, so later commands need no ARCMIRA_API_KEY.\n  logout              Delete the key saved by `arcmira login`.\n  whoami              The key in use: the account it spends and your role there, its id, label, plan, scopes, rate limit, credits, and where it came from.\n  auth token          Print the key in use, masked; --reveal prints it whole for scripts.\n  setup               Connect the Arcmira MCP server and skills to Claude Code, Codex, Antigravity, Gemini CLI, Grok Build (Cursor), T3 Code, or other coding agents you choose.\n  skills              List, sync, or remove Arcmira skills installed in the canonical store.\n  auth                auth login, auth logout and auth status are login, logout and whoami.\n\nAny endpoint:\n  clip                Create a local MP4 clip, open a moment on Arcmira, or pair it with Clip Studio.\n  feedback            Report a missing source or capability, wrong result, or workflow issue.\n  examples            Worked examples: resolve a name, filter by its id, read a transcript, script with --json.\n  api                 Call any /v1 endpoint with the key in use and print the response body as JSON.\n  schema              Method, path, parameters and body fields of a command or endpoint, from the OpenAPI bundled in this version.\n  docs                Search the Arcmira docs, or print their address.\n\nAliases: transcript is transcripts get, follow is trackers create.\n\nNot available yet, use arcmira api: keys.\n\nGlobal options:\n  --json                Print the API response as JSON on stdout; errors as JSON on stderr.\n  --key <value>         API key. Defaults to ARCMIRA_API_KEY, then the key saved by `arcmira login`.\n  --base-url <value>    API origin. Defaults to ARCMIRA_BASE_URL, then https://api.arcmira.com.\n  --help, -h            Show help.\n  --version, -v         Print the version.\nReserved flags, not available yet: --dry-run, --force, --yes/-y, --profile, --jq. setup has its own --dry-run and --yes.\n\nExamples:\n  arcmira setup                          connect the MCP server and skills to your coding agents, updates on\n  arcmira login you@example.com          email a code, then: arcmira login you@example.com --code 123456\n  arcmira resolve Ramp                   names to ent_ ids; filter with the id: arcmira mentions --entity ent_14\n  arcmira resolve TBPN --type channel    shows to UC ids: arcmira sponsors UC-DRzaGnL_vtBUpCFH5M0tg\n  arcmira mentions --entity ent_14 --after 2026-09-01 --before 2026-10-01 --json\n  arcmira follow Ramp --type org -m ID   alerts on a name in a monitor, even before it is indexed\n  arcmira api GET /v1/monitors           any endpoint; arcmira schema lists them\n\nKey: --key, then ARCMIRA_API_KEY, then the key saved by `arcmira login`.\nOutput: data on stdout, messages on stderr; --json prints the API response, and errors as JSON on stderr.\nErrors: every API error line carries the request_id to quote to support.\nDates: --after is inclusive and --before exclusive, in UTC, on every dated command.\nExit codes: 0 ok, 1 API or network error, 2 usage error (bad input, a name where an id belongs, no key),\n  4 Arcmira transcript still transcribing (run the same command again later; it never uses credits twice).\nTelemetry: none. The CLI sends only the API requests you ask for.\nDocs: https://arcmira.com/docs   Worked examples: arcmira examples   Each command: arcmira <command> --help\n"
+}
+
+priv fn has_flag_raw(args: [str], name: str) -> bool {
+    loop (i: u64 = 0) {
+        if i >= args.len() { break }
+        if args[i] == name { return true }
+        continue(i + 1)
+    }
+    false
+}
+
+priv fn is_global_val_flag(a: str) -> bool {
+    a == "--key" || a == "--base-url" || a == "--profile" || a == "--jq"
+}
+
+priv fn flag_takes_value(cmd: str, flag: str) -> bool {
+    if flag == "--key" || flag == "--base-url" || flag == "--profile" || flag == "--jq" { return true }
+    if cmd == "search" {
+        return flag == "--channel" || flag == "-c" || flag == "--entity" || flag == "-e" || flag == "--about" || flag == "--by" || flag == "--kind" || flag == "--source" || flag == "--fields" || flag == "--after" || flag == "--before" || flag == "--limit" || flag == "-n"
+    }
+    if cmd == "resolve" {
+        return flag == "--type" || flag == "-t" || flag == "--context" || flag == "--limit" || flag == "-n"
+    }
+    if cmd == "mentions" {
+        return flag == "--entity" || flag == "-e" || flag == "--channel" || flag == "-c" || flag == "--q" || flag == "--sentiment" || flag == "--appearance" || flag == "--details" || flag == "--after" || flag == "--before" || flag == "--limit" || flag == "-n" || flag == "--cursor"
+    }
+    if cmd == "momentum" {
+        return flag == "--days"
+    }
+    if cmd == "sponsors" {
+        return flag == "--min-ad-reads" || flag == "--status" || flag == "--limit" || flag == "-n"
+    }
+    if cmd == "recommendations" {
+        return flag == "--kind" || flag == "-k" || flag == "--channel" || flag == "-c" || flag == "--after" || flag == "--before" || flag == "--limit" || flag == "-n" || flag == "--cursor"
+    }
+    if cmd == "episodes" {
+        return flag == "--after" || flag == "--before" || flag == "--limit" || flag == "-n" || flag == "--cursor"
+    }
+    if cmd == "transcripts get" {
+        return flag == "--quality" || flag == "--language" || flag == "-l" || flag == "--start" || flag == "--end" || flag == "--max-chars" || flag == "--fields"
+    }
+    if cmd == "occurrences" {
+        return flag == "--channel" || flag == "-c" || flag == "--entity" || flag == "-e" || flag == "--video" || flag == "--type" || flag == "-t" || flag == "--mode" || flag == "--after" || flag == "--before" || flag == "--limit" || flag == "-n"
+    }
+    if cmd == "trackers create" {
+        return flag == "--type" || flag == "-t" || flag == "--monitor" || flag == "-m" || flag == "--person-match-mode"
+    }
+    if cmd == "monitors create" || cmd == "monitors update" {
+        return flag == "--frequency" || flag == "-f" || flag == "--email" || flag == "--webhook-url" || flag == "--slack-integration" || flag == "--slack-channel" || (cmd == "monitors update" && flag == "--name")
+    }
+    if cmd == "feedback" {
+        return flag == "--category" || flag == "-c" || flag == "--source-url" || flag == "--request-id" || flag == "--mcp-call-id"
+    }
+    if cmd == "api" {
+        return flag == "--raw-field" || flag == "-f" || flag == "--field" || flag == "-F" || flag == "--header" || flag == "-H" || flag == "--body"
+    }
+    if cmd == "clip sidx" {
+        return flag == "--hex" || flag == "--file" || flag == "--start" || flag == "--end"
+    }
+    false
+}
+
+priv fn flag_is_bool(cmd: str, flag: str) -> bool {
+    if flag == "--json" || flag == "--help" || flag == "-h" || flag == "--version" || flag == "-v" || flag == "--dry-run" || flag == "--force" || flag == "--yes" || flag == "-y" {
+        return true
+    }
+    if cmd == "mentions" { return flag == "--is-appearance" }
+    if cmd == "transcripts get" { return flag == "--paragraphs" || flag == "--retry" }
+    if cmd == "monitors update" { return flag == "--pause" || flag == "--resume" }
+    if cmd == "api" { return flag == "--paginate" || flag == "--verbose" }
+    if cmd == "clip sidx" { return flag == "--pretty" || flag == "--bounds" }
+    false
+}
+
+priv fn canonical_flag_name(cmd: str, raw: str) -> str {
+    if raw == "-h" { return "--help" }
+    if raw == "-v" { return "--version" }
+    if raw == "-y" { return "--yes" }
+    if raw == "-n" { return "--limit" }
+    if raw == "-c" {
+        if cmd == "feedback" { return "--category" }
+        return "--channel"
+    }
+    if raw == "-e" { return "--entity" }
+    if raw == "-t" { return "--type" }
+    if raw == "-k" { return "--kind" }
+    if raw == "-l" { return "--language" }
+    if raw == "-m" { return "--monitor" }
+    if raw == "-f" {
+        if cmd == "api" { return "--raw-field" }
+        return "--frequency"
+    }
+    if raw == "-F" { return "--field" }
+    if raw == "-H" { return "--header" }
+    raw.clone()
+}
+
+priv fn push_flag_val(mut entries: Vec<FlagEntry>, move key: str, move val: str) {
+    entries.push(FlagEntry { key: move key, val: move val })
+}
+
+priv fn has_bool(p: ParsedArgs, name: str) -> bool {
+    loop (i: u64 = 0) {
+        if i >= p.bools.len() { break }
+        if p.bools[i] == name { return true }
+        continue(i + 1)
+    }
+    false
+}
+
+priv fn parse_command_args(cmd: str, args: [str], skip_positionals: u64) -> ParsedArgs {
+    let positionals = Vec.new<str>();
+    let flags = Vec.new<FlagEntry>();
+    let bools = Vec.new<str>();
+    let after_dashdash = false;
+    let skipped: u64 = 0;
+    let allow_leading_vid = cmd == "transcripts get" || cmd == "transcripts quote";
+
+    loop (i: u64 = 0) {
+        if i >= args.len() { break }
+        let tok = args[i];
+        if after_dashdash {
+            if skipped < skip_positionals { skipped += 1 } else { positionals.push(tok.clone()) }
+            continue(i + 1)
+        }
+        if tok == "--" {
+            after_dashdash = true;
+            continue(i + 1)
+        }
+        if allow_leading_vid && clip.is_leading_hyphen_video_id(tok) {
+            if skipped < skip_positionals { skipped += 1 } else { positionals.push(tok.clone()) }
+            continue(i + 1)
+        }
+        if tok.starts_with("--") {
+            let eq_pos = find_ascii_byte(tok, 61);
+            let name_view: view str = tok[0..eq_pos];
+            let name = name_view.to_owned();
+            if eq_pos < tok.len() {
+                if !flag_takes_value(cmd, name) {
+                    if flag_is_bool(cmd, name) {
+                        return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Option '${name}' does not take an argument", error_code: "invalid_option" }
+                    }
+                    return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Unknown option '${name}'", error_code: "invalid_option" }
+                }
+                let val_view: view str = tok[eq_pos + 1..tok.len()];
+                push_flag_val(mut flags, canonical_flag_name(cmd, name), val_view.to_owned());
+                continue(i + 1)
+            }
+            if flag_is_bool(cmd, name) {
+                bools.push(canonical_flag_name(cmd, name));
+                continue(i + 1)
+            }
+            if flag_takes_value(cmd, name) {
+                if i + 1 >= args.len() {
+                    return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Option '${name}' argument missing", error_code: "invalid_option" }
+                }
+                push_flag_val(mut flags, canonical_flag_name(cmd, name), args[i + 1].clone());
+                continue(i + 2)
+            }
+            return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Unknown option '${name}'", error_code: "invalid_option" }
+        }
+        if tok.starts_with("-") && tok.len() > 1 {
+            if flag_is_bool(cmd, tok) {
+                bools.push(canonical_flag_name(cmd, tok));
+                continue(i + 1)
+            }
+            if flag_takes_value(cmd, tok) {
+                if i + 1 >= args.len() {
+                    return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Option '${tok}' argument missing", error_code: "invalid_option" }
+                }
+                push_flag_val(mut flags, canonical_flag_name(cmd, tok), args[i + 1].clone());
+                continue(i + 2)
+            }
+            return ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "Unknown option '${tok}'", error_code: "invalid_option" }
+        }
+        if skipped < skip_positionals { skipped += 1 } else { positionals.push(tok.clone()) }
+        continue(i + 1)
+    }
+
+    ParsedArgs { positionals: positionals, flags: flags, bools: bools, error: "", error_code: "" }
+}
+
+@inline(never)
+priv fn flag_last(p: ParsedArgs, name: str) -> Option<str> {
+    let found: Option<str> = .None;
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == name {
+            found = .Some(p.flags[i].val.clone())
+        }
+        continue(i + 1)
+    }
+    found
+}
+
+@inline(never)
+priv fn flag_all_joined(p: ParsedArgs, name: str) -> Option<str> {
+    let out = std.bytes.Bytes.new();
+    let count: u64 = 0;
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == name {
+            if count > 0 { out.push_byte(44) }
+            out.push_str(p.flags[i].val);
+            count += 1
+        }
+        continue(i + 1)
+    }
+    if count == 0 { .None } else { .Some(out.into_str_lossy()) }
+}
+
+priv fn flag_count(p: ParsedArgs, name: str) -> u64 {
+    let count: u64 = 0;
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == name { count += 1 }
+        continue(i + 1)
+    }
+    count
+}
+
+priv fn join_words(words: [str]) -> str {
+    let out = std.bytes.Bytes.new();
+    loop (i: u64 = 0) {
+        if i >= words.len() { break }
+        if i > 0 { out.push_byte(32) }
+        out.push_str(words[i]);
+        continue(i + 1)
+    }
+    out.into_str_lossy()
+}
+
+@inline(never)
+priv fn append_query_param(mut q: std.bytes.Bytes, key: str, value: str) {
+    if q.is_empty() { q.push_byte(63) } else { q.push_byte(38) }
+    q.push_str(key);
+    q.push_byte(61);
+    encode_query_into(value, mut q)
+}
+
+priv fn normalize_quality(v: str) -> Option<str> {
+    if v == "arcmira" || v == "premium" { .Some("arcmira") }
+    else if v == "youtube" || v == "captions" { .Some("youtube") }
+    else { .None }
+}
+
+priv fn normalize_source(v: str) -> Option<str> {
+    if v == "arcmira" || v == "arcmira_premium" { .Some("arcmira") }
+    else if v == "creator_captions" { .Some("creator_captions") }
+    else if v == "third_party_quick" { .Some("third_party_quick") }
+    else { .None }
+}
+
+priv fn valid_entity_type(v: str) -> bool {
+    v == "person" || v == "organization" || v == "product" || v == "topic" || v == "channel"
+}
+
+@inline(never)
+priv fn check_entity_id(val: str, label: str, cmd: str, json_mode: bool) -> Option<CliResult> {
+    if clip.is_entity_id(val) { return .None }
+    .Some(usage_err_hint("id_required", "${label} takes an entity id like ent_14, got \"${val}\"", json_mode, "try: arcmira resolve \"${val}\"", cmd))
+}
+
+@inline(never)
+priv fn check_channel_id(val: str, label: str, cmd: str, json_mode: bool) -> Option<CliResult> {
+    if clip.is_channel_id(val) { return .None }
+    let clean = if val.starts_with("@") {
+        let v: view str = val[1..val.len()];
+        v.to_owned()
+    } else {
+        val.clone()
+    };
+    .Some(usage_err_hint("id_required", "${label} takes a YouTube channel id (UC and 22 characters), got \"${val}\"", json_mode, "try: arcmira resolve \"${clean}\" --type channel", cmd))
+}
+
+@inline(never)
+priv fn check_dates(p: ParsedArgs, cmd: str, json_mode: bool) -> Option<CliResult> {
+    if flag_last(p, "--after") is .Some(a) && !clip.is_iso_date(a) {
+        return .Some(usage_err("invalid_date", "--after must be a date like 2026-09-01, got \"${a}\"", json_mode, cmd))
+    }
+    if flag_last(p, "--before") is .Some(b) && !clip.is_iso_date(b) {
+        return .Some(usage_err("invalid_date", "--before must be a date like 2026-09-01, got \"${b}\"", json_mode, cmd))
+    }
+    .None
+}
+
+@inline(never)
+priv fn check_int_range(p: ParsedArgs, flag: str, lo: u64, hi: u64, cmd: str, json_mode: bool) -> Option<CliResult> {
+    if flag_last(p, flag) is .Some(v) {
+        let n = std.num.parse_u64(v) catch {
+            std.Malformed { .. } => return .Some(usage_err("invalid_option", "${flag} must be a whole number from ${lo} to ${hi}, got \"${v}\"", json_mode, cmd))
+            std.Overflow { .. } => return .Some(usage_err("invalid_option", "${flag} must be a whole number from ${lo} to ${hi}, got \"${v}\"", json_mode, cmd))
+        };
+        if n < lo || n > hi {
+            return .Some(usage_err("invalid_option", "${flag} must be a whole number from ${lo} to ${hi}, got \"${v}\"", json_mode, cmd))
+        }
+    }
+    .None
+}
+
+@inline(never)
+priv fn check_id_flag_list(p: ParsedArgs, flag: str, is_channel: bool, cmd: str, json_mode: bool) -> Option<CliResult> {
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == flag {
+            let err = if is_channel {
+                check_channel_id(p.flags[i].val, flag, cmd, json_mode)
+            } else {
+                check_entity_id(p.flags[i].val, flag, cmd, json_mode)
+            };
+            if err.is_some() { return err }
+        }
+        continue(i + 1)
+    }
+    .None
+}
+
+priv struct CommandMatch {
+    name: str
+    depth: u64
+    retired_msg: str
+    unknown_word: str
+}
+
+priv fn identify_command(args: [str]) -> CommandMatch {
+    let first_idx = args.len();
+    loop (i: u64 = 0) {
+        if i >= args.len() { break }
+        let a = args[i];
+        if !a.starts_with("-") {
+            if i == 0 || !is_global_val_flag(args[i - 1]) {
+                first_idx = i;
+                break
+            }
+        }
+        continue(i + 1)
+    }
+    if first_idx >= args.len() {
+        return CommandMatch { name: "", depth: 0, retired_msg: "", unknown_word: "" }
+    }
+    let w0 = args[first_idx];
+    let w1 = if first_idx + 1 < args.len() { args[first_idx + 1] } else { "" };
+
+    if w0 == "search" || w0 == "resolve" || w0 == "mentions" || w0 == "momentum" || w0 == "sponsors" || w0 == "recommendations" || w0 == "episodes" || w0 == "occurrences" || w0 == "status" || w0 == "whoami" || w0 == "feedback" || w0 == "api" {
+        return CommandMatch { name: w0.clone(), depth: 1, retired_msg: "", unknown_word: "" }
+    }
+    if w0 == "transcript" {
+        return CommandMatch { name: "transcripts get", depth: 1, retired_msg: "", unknown_word: "" }
+    }
+    if w0 == "follow" {
+        return CommandMatch { name: "trackers create", depth: 1, retired_msg: "", unknown_word: "" }
+    }
+    if w0 == "transcripts" {
+        if w1 == "get" { return CommandMatch { name: "transcripts get", depth: 2, retired_msg: "", unknown_word: "" } }
+        if w1 == "quote" { return CommandMatch { name: "transcripts quote", depth: 2, retired_msg: "", unknown_word: "" } }
+        if w1 == "request" {
+            return CommandMatch { name: "", depth: 2, retired_msg: "arcmira transcripts request is gone since 0.4.0; an Arcmira read now starts the transcription itself: arcmira transcripts get <video> --quality arcmira", unknown_word: "" }
+        }
+        if w1 == "status" {
+            return CommandMatch { name: "", depth: 2, retired_msg: "arcmira transcripts status is gone since 0.4.0; read the transcript again: arcmira transcripts get <video> --quality arcmira answers the job while it runs", unknown_word: "" }
+        }
+        return CommandMatch { name: "", depth: 1, retired_msg: "", unknown_word: if w1.is_empty() || w1.starts_with("-") { "" } else { "${w0} ${w1}" } }
+    }
+    if w0 == "monitors" {
+        if w1 == "list" || w1 == "create" || w1 == "update" || w1 == "trackers" || w1 == "add" || w1 == "attach" {
+            return CommandMatch { name: "monitors ${w1}", depth: 2, retired_msg: "", unknown_word: "" }
+        }
+        return CommandMatch { name: "", depth: 1, retired_msg: "", unknown_word: if w1.is_empty() || w1.starts_with("-") { "" } else { "${w0} ${w1}" } }
+    }
+    if w0 == "trackers" {
+        if w1 == "list" || w1 == "create" {
+            return CommandMatch { name: "trackers ${w1}", depth: 2, retired_msg: "", unknown_word: "" }
+        }
+        return CommandMatch { name: "", depth: 1, retired_msg: "", unknown_word: if w1.is_empty() || w1.starts_with("-") { "" } else { "${w0} ${w1}" } }
+    }
+    if w0 == "integrations" {
+        if w1 == "slack" {
+            return CommandMatch { name: "integrations slack", depth: 2, retired_msg: "", unknown_word: "" }
+        }
+        return CommandMatch { name: "", depth: 1, retired_msg: "", unknown_word: if w1.is_empty() || w1.starts_with("-") { "" } else { "${w0} ${w1}" } }
+    }
+    if w0 == "clip" && w1 == "sidx" {
+        return CommandMatch { name: "clip sidx", depth: 2, retired_msg: "", unknown_word: "" }
+    }
+    CommandMatch { name: "", depth: 0, retired_msg: "", unknown_word: w0.clone() }
+}
+
+priv fn sidx_err_result(err: clip.SidxError) -> CliResult {
+    let msg = match err {
+        .NotFound => "sidx box not found"
+        .Truncated => "sidx box truncated"
+        .UnsupportedVersion => "unsupported sidx version"
+        .ZeroTimescale => "sidx timescale cannot be zero"
+        .MalformedBox => "malformed ISO box"
+        .SafeIntOverflow => "sidx offset exceeds safe integer range"
+    };
+    CliResult { code: 1, stdout: "", stderr: msg }
+}
+
+@inline(never)
+priv fn run_clip_sidx(p: ParsedArgs, mut out_buf: std.bytes.Bytes) -> CliResult needs { std.sys.Fs } {
+    let bytes = Vec.new<u8>();
+    if flag_last(p, "--file") is .Some(path) {
+        let raw = std.sys.Fs.read_regular_bounded(path, 33_554_432) catch {
+            std.sys.IoError { .. } => return CliResult { code: 1, stdout: "", stderr: "error: cannot read sidx file: ${path}" }
+        };
+        bytes = raw.into_vec()
+    } else if flag_last(p, "--hex") is .Some(hex) {
+        let decoded = clip.decode_hex(hex);
+        let .Some(d) = decoded else { return CliResult { code: 1, stdout: "", stderr: "invalid sidx box" } };
+        bytes = d
+    } else {
+        return CliResult { code: 2, stdout: "", stderr: "clip sidx needs --file <path> or --hex <bytes>" }
+    }
+    if has_bool(p, "--bounds") {
+        let b = clip.find_init_and_sidx_bounds(bytes.view_of()) catch {
+            e => return sidx_err_result(e)
+        };
+        let comp = if b.complete { "true" } else { "false" };
+        let out = "{\"initEnd\":${b.init_end},\"sidxStart\":${b.sidx_start},\"sidxEnd\":${b.sidx_end},\"firstSegmentOffset\":${b.first_segment_offset},\"complete\":${comp}}\n";
+        return CliResult { code: 0, stdout: out, stderr: "" }
+    }
+    if flag_last(p, "--start") is .Some(s_str) {
+        if flag_last(p, "--end") is .Some(e_str) {
+            let refs = clip.parse_sidx(bytes.view_of()) catch {
+                e => return sidx_err_result(e)
+            };
+            let s_val = std.num.parse_f64(s_str) catch { std.Malformed { .. } => return CliResult { code: 2, stdout: "", stderr: "invalid --start" } };
+            let e_val = std.num.parse_f64(e_str) catch { std.Malformed { .. } => return CliResult { code: 2, stdout: "", stderr: "invalid --end" } };
+            let w = clip.select_sidx_window(refs.view_of(), s_val, e_val) catch {
+                e => return sidx_err_result(e)
+            };
+            let refs_json = clip.format_sidx_json(w.refs.view_of());
+            let out = "{\"actualStart\":${w.actual_start},\"actualEnd\":${w.actual_end},\"byteStart\":${w.byte_start},\"byteEnd\":${w.byte_end},\"refs\":${refs_json}}\n";
+            return CliResult { code: 0, stdout: out, stderr: "" }
+        }
+    }
+    if has_bool(p, "--pretty") {
+        let refs = clip.parse_sidx(bytes.view_of()) catch {
+            e => return sidx_err_result(e)
+        };
+        let json_text = clip.format_sidx_json(refs.view_of());
+        write_pretty_json_line(json_text, mut out_buf);
+        return CliResult { code: 0, stdout: "", stderr: "" }
+    }
+    let json_bytes = clip.parse_sidx_json_bytes(bytes.view_of()) catch {
+        e => return sidx_err_result(e)
+    };
+    out_buf = json_bytes;
+    CliResult { code: 0, stdout: "", stderr: "" }
+}
+
+priv fn json_array_of_strings(mut out: std.bytes.Bytes, vals: [str]) {
+    out.push_byte(91);
+    loop (i: u64 = 0) {
+        if i >= vals.len() { break }
+        if i > 0 { out.push_byte(44) }
+        std.json.push_str(mut out, vals[i]);
+        continue(i + 1)
+    }
+    out.push_byte(93)
+}
+
+@inline(never)
+priv fn run_api_command(p: ParsedArgs, base_url: str, api_key: str, json_mode: bool, mut out_buf: std.bytes.Bytes) -> CliResult needs { Curl, std.sys.Clock } fails { std.Malformed } {
+    let pos_len = p.positionals.len();
+    if pos_len == 0 || pos_len > 2 {
+        return usage_err("missing_argument", "api takes a method and a path, like: arcmira api GET /v1/me", json_mode, "api")
+    }
+    let raw_method = if pos_len == 1 { "GET" } else { p.positionals[0] };
+    let raw_path = if pos_len == 1 { p.positionals[0] } else { p.positionals[1] };
+    let method_opt = parse_http_method(raw_method);
+    let .Some(method) = method_opt else {
+        return usage_err("invalid_method", "\"${raw_method}\" is not a method; use GET, POST, PUT, PATCH, DELETE", json_mode, "api")
+    };
+    if raw_path.starts_with("http:") || raw_path.starts_with("https:") {
+        return usage_err("invalid_path", "pass a path like /v1/me, not a URL; the origin comes from --base-url", json_mode, "api")
+    }
+
+    // Normalize path: strip leading '/', prepend /v1/ if missing
+    let trimmed_start: u64 = 0;
+    let pb: [u8] = raw_path;
+    loop (i: u64 = 0) {
+        if i >= pb.len() || pb[i] != 47 {
+            trimmed_start = i;
+            break
+        }
+        continue(i + 1)
+    }
+    let rel_view: view str = raw_path[trimmed_start..raw_path.len()];
+    let rel = rel_view.to_owned();
+    let norm_path = if rel == "v1" || rel.starts_with("v1/") || rel.starts_with("v1?") { "/${rel}" } else { "/v1/${rel}" };
+
+    let body = flag_last(p, "--body") ?? "";
+    let has_body_flag = flag_last(p, "--body").is_some();
+    let extra = std.bytes.Bytes.new();
+    let has_idem = false;
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == "--header" {
+            let h = p.flags[i].val;
+            let colon = find_ascii_byte(h, 58);
+            if colon == h.len() || colon < 1 {
+                return usage_err("invalid_header", "-H takes \"Name: value\", got \"${h}\"", json_mode, "api")
+            }
+            if h.starts_with("Idempotency-Key:") || h.starts_with("idempotency-key:") { has_idem = true }
+            if !extra.is_empty() { extra.push_byte(31) }
+            extra.push_str(h)
+        }
+        continue(i + 1)
+    }
+    if method == .Post && !has_idem {
+        if !extra.is_empty() { extra.push_byte(31) }
+        extra.push_str("idempotency-key: ");
+        extra.push_str(gen_idempotency_key())
+    }
+
+    // Handle -f raw-fields (query for GET/DELETE or when --body given, else JSON body)
+    let query = std.bytes.Bytes.new();
+    let json_body = std.bytes.Bytes.new();
+    let to_query = method == .Get || method == .Delete || has_body_flag;
+    let rf_count: u64 = 0;
+    loop (i: u64 = 0) {
+        if i >= p.flags.len() { break }
+        if p.flags[i].key == "--raw-field" {
+            let f = p.flags[i].val;
+            let eq = find_ascii_byte(f, 61);
+            if eq == f.len() || eq < 1 {
+                return usage_err("invalid_field", "-f takes key=value, got \"${f}\"", json_mode, "api")
+            }
+            let kv: view str = f[0..eq];
+            let vv: view str = f[eq + 1..f.len()];
+            if to_query {
+                append_query_param(mut query, kv.to_owned(), vv.to_owned())
+            } else {
+                if rf_count == 0 { json_body.push_byte(123) } else { json_body.push_byte(44) }
+                std.json.push_str(mut json_body, kv.to_owned());
+                json_body.push_byte(58);
+                std.json.push_str(mut json_body, vv.to_owned())
+            }
+            rf_count += 1
+        }
+        continue(i + 1)
+    }
+    if !to_query && rf_count > 0 {
+        json_body.push_byte(125);
+        body = json_body.into_str_lossy()
+    }
+    let final_path = if query.is_empty() {
+        norm_path
+    } else {
+        let qstr = query.into_str_lossy();
+        if has_ascii_byte(norm_path, 63) {
+            let tail: view str = qstr[1..qstr.len()];
+            "${norm_path}&${tail}"
+        } else {
+            "${norm_path}${qstr}"
+        }
+    };
+
+    let resp = http_send(HttpRequest {
+        base_url: base_url.clone(),
+        path: final_path,
+        method: method,
+        body: body,
+        api_key: api_key.clone(),
+        extra_headers: extra.into_str_lossy()
+    })?;
+    if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+    if resp.status >= 400 { return format_http_error(resp, json_mode) }
+    if resp.body.is_empty() { return CliResult { code: 0, stdout: "", stderr: "" } }
+    write_pretty_json_line(resp.body, mut out_buf);
+    CliResult { code: 0, stdout: "", stderr: "" }
+}
+
+@inline(never)
+priv fn run_cli(args: [str], mut out_buf: std.bytes.Bytes) -> CliResult needs { Curl, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.Malformed } {
+    if args.len() == 0 {
+        return CliResult { code: 0, stdout: top_help_text(), stderr: "" }
+    }
+    let a0 = args[0];
+    if args.len() == 1 && (a0 == "--version" || a0 == "-v") {
+        return CliResult { code: 0, stdout: version_text(), stderr: "" }
+    }
+    if args.len() == 1 && (a0 == "--help" || a0 == "-h") {
+        return CliResult { code: 0, stdout: top_help_text(), stderr: "" }
+    }
+
+    let json_raw = has_flag_raw(args, "--json");
+    let cm = identify_command(args);
+    if !cm.retired_msg.is_empty() {
+        return usage_err_oneline("command_retired", cm.retired_msg, json_raw)
+    }
+    if !cm.unknown_word.is_empty() {
+        return usage_err("unknown_command", "unknown command \"${cm.unknown_word}\"", json_raw, "")
+    }
+    if cm.name.is_empty() {
+        if has_flag_raw(args, "--version") || has_flag_raw(args, "-v") {
+            return CliResult { code: 0, stdout: version_text(), stderr: "" }
+        }
+        return CliResult { code: 0, stdout: top_help_text(), stderr: "" }
+    }
+
+    let parsed = parse_command_args(cm.name, args, cm.depth);
+    if !parsed.error.is_empty() {
+        return usage_err(parsed.error_code, parsed.error, json_raw, cm.name)
+    }
+    let json_mode = has_bool(parsed, "--json");
+    if has_bool(parsed, "--version") {
+        return CliResult { code: 0, stdout: version_text(), stderr: "" }
+    }
+    if has_bool(parsed, "--help") {
+        return CliResult { code: 0, stdout: top_help_text(), stderr: "" }
+    }
+
+    // Internal/benchmark binary parser command (no network or API key needed)
+    if cm.name == "clip sidx" {
+        return run_clip_sidx(parsed, mut out_buf)
+    }
+
+    // Resolve base URL and API key
+    let base_url = flag_last(parsed, "--base-url") ?? std.sys.Env.var("ARCMIRA_BASE_URL") ?? "https://api.arcmira.com";
+    let flag_key = flag_last(parsed, "--key");
+    let env_key_raw = std.sys.Env.var("ARCMIRA_API_KEY");
+    let env_key: Option<str> = if env_key_raw is .Some(ek) && !ek.is_empty() { .Some(ek) } else { .None };
+    let api_key = "";
+    let key_source = "";
+    if flag_key is .Some(fk) {
+        api_key = fk;
+        key_source = "--key"
+    } else if env_key is .Some(ek) {
+        api_key = ek;
+        key_source = "ARCMIRA_API_KEY"
+    } else if read_saved_key() is .Some(sk) {
+        api_key = sk;
+        key_source = config_path()
+    } else {
+        key_source = config_path()
+    }
+
+    if cm.name == "api" {
+        return run_api_command(parsed, base_url, api_key, json_mode, mut out_buf)?
+    }
+
+    // Every data/follow/account command requires an API key
+    if api_key.is_empty() {
+        return usage_err("missing_key", "no API key. Get one with `arcmira login you@example.com` (emails a code), or set ARCMIRA_API_KEY", json_mode, cm.name)
+    }
+
+    let client = HttpClient { base_url: base_url.clone(), api_key: api_key };
+
+    if cm.name == "search" {
+        let scoped = flag_count(parsed, "--channel") > 0 || flag_count(parsed, "--entity") > 0 || flag_count(parsed, "--about") > 0 || flag_count(parsed, "--by") > 0;
+        let query_text = join_words(parsed.positionals.view_of()).trim();
+        if parsed.positionals.len() == 0 && !scoped {
+            return usage_err("missing_argument", "search needs an argument: arcmira search [query] [--channel UC...] [--about ent_...] [--by ent_...] [--entity ent_...] [--kind sponsored|organic|mention] [--source S] [--fields full|compact] [--after DATE] [--before DATE] [--limit N]", json_mode, cm.name)
+        }
+        if !(scoped && query_text.is_empty()) && query_text.len() < 2 {
+            return usage_err("invalid_query", "search needs a query of 2 or more characters", json_mode, cm.name)
+        }
+        if check_dates(parsed, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 20, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--channel", true, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--entity", false, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--about", false, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--by", false, cm.name, json_mode) is .Some(e) { return e }
+
+        let only_sponsored = false;
+        let kind_count: u64 = 0;
+        let first_kind = "";
+        loop (i: u64 = 0) {
+            if i >= parsed.flags.len() { break }
+            if parsed.flags[i].key == "--kind" {
+                let kv = parsed.flags[i].val;
+                if kv != "sponsored" && kv != "organic" && kv != "mention" {
+                    return usage_err("invalid_option", "--kind must be one of sponsored, organic, mention, got \"${kv}\"", json_mode, cm.name)
+                }
+                if kind_count == 0 { first_kind = kv.clone() }
+                kind_count += 1
+            }
+            continue(i + 1)
+        }
+        if kind_count == 1 && first_kind == "sponsored" { only_sponsored = true }
+        let norm_src: Option<str> = .None;
+        if flag_last(parsed, "--source") is .Some(sv) {
+            let ns = normalize_source(sv);
+            if ns is .Some(ok_s) { norm_src = .Some(ok_s) }
+            else { return usage_err("invalid_option", "--source must be one of arcmira, creator_captions, third_party_quick, got \"${sv}\"", json_mode, cm.name) }
+        }
+        if flag_last(parsed, "--fields") is .Some(fv) && fv != "full" && fv != "compact" {
+            return usage_err("invalid_option", "--fields must be one of full, compact, got \"${fv}\"", json_mode, cm.name)
+        }
+
+        let q = std.bytes.Bytes.with_capacity(128);
+        if !query_text.is_empty() { append_query_param(mut q, "q", query_text) }
+        if flag_all_joined(parsed, "--channel") is .Some(v) { append_query_param(mut q, "channel_ids", v) }
+        if flag_all_joined(parsed, "--entity") is .Some(v) { append_query_param(mut q, "entity_ids", v) }
+        if flag_all_joined(parsed, "--about") is .Some(v) { append_query_param(mut q, "about", v) }
+        if flag_all_joined(parsed, "--by") is .Some(v) { append_query_param(mut q, "by", v) }
+        if flag_all_joined(parsed, "--kind") is .Some(v) { append_query_param(mut q, "kind", v) }
+        if norm_src is .Some(v) { append_query_param(mut q, "source", v) }
+        if flag_last(parsed, "--fields") is .Some(v) { append_query_param(mut q, "fields", v) }
+        if flag_last(parsed, "--after") is .Some(v) { append_query_param(mut q, "after", v) }
+        let sent_before = flag_last(parsed, "--before") ?? "";
+        if !sent_before.is_empty() { append_query_param(mut q, "before", sent_before) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+
+        let resp = http_get(client, "/v1/search${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_search_human(resp.body, only_sponsored, sent_before)
+    }
+
+    if cm.name == "resolve" {
+        let name_text = join_words(parsed.positionals.view_of()).trim();
+        if parsed.positionals.len() == 0 {
+            return usage_err("missing_argument", "resolve needs an argument: arcmira resolve <name> [--type person|organization|product|topic|channel] [--context TEXT] [--limit N]", json_mode, cm.name)
+        }
+        if name_text.len() < 2 {
+            return usage_err("invalid_query", "resolve needs a query of 2 or more characters", json_mode, cm.name)
+        }
+        if flag_last(parsed, "--type") is .Some(t) && !valid_entity_type(t) {
+            return usage_err("invalid_option", "--type must be one of person, organization, product, topic, channel, got \"${t}\"", json_mode, cm.name)
+        }
+        if check_int_range(parsed, "--limit", 1, 15, cm.name, json_mode) is .Some(e) { return e }
+
+        let q = std.bytes.Bytes.with_capacity(64);
+        append_query_param(mut q, "q", name_text);
+        if flag_last(parsed, "--type") is .Some(v) { append_query_param(mut q, "type", v) }
+        if flag_last(parsed, "--context") is .Some(v) { append_query_param(mut q, "context", v) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+
+        let resp = http_get(client, "/v1/entities/resolve${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_resolve_human(resp.body)
+    }
+
+    if cm.name == "transcripts get" {
+        if parsed.positionals.len() == 0 {
+            return usage_err("missing_argument", "transcripts get needs an argument: arcmira transcripts get <video-url-or-id> [--quality arcmira|youtube] [--retry] [--language de,en] [--paragraphs] [--start S --end S] [--max-chars N] [--fields full|compact]", json_mode, cm.name)
+        }
+        if parsed.positionals.len() > 1 {
+            return usage_err("unexpected_argument", "transcripts get takes one argument, got ${parsed.positionals.len()}; quote a name with spaces", json_mode, cm.name)
+        }
+        let norm_qual: Option<str> = .None;
+        if flag_last(parsed, "--quality") is .Some(qv) {
+            let nq = normalize_quality(qv);
+            if nq is .Some(ok_q) { norm_qual = .Some(ok_q) }
+            else { return usage_err("invalid_option", "--quality must be one of arcmira, youtube, got \"${qv}\"", json_mode, cm.name) }
+        }
+        if check_int_range(parsed, "--max-chars", 1000, 100000, cm.name, json_mode) is .Some(e) { return e }
+        if flag_last(parsed, "--fields") is .Some(fv) && fv != "full" && fv != "compact" {
+            return usage_err("invalid_option", "--fields must be one of full, compact, got \"${fv}\"", json_mode, cm.name)
+        }
+        let raw_vid = parsed.positionals[0];
+        let vid_opt = clip.extract_video_id(raw_vid);
+        let .Some(video_id) = vid_opt else {
+            return usage_err("invalid_video", "\"${raw_vid}\" is not a YouTube video id or URL", json_mode, cm.name)
+        };
+
+        let q = std.bytes.Bytes.with_capacity(64);
+        if norm_qual is .Some(v) { append_query_param(mut q, "quality", v) }
+        if flag_last(parsed, "--language") is .Some(v) { append_query_param(mut q, "language", v) }
+        if has_bool(parsed, "--paragraphs") { append_query_param(mut q, "timestamps", "false") }
+        if flag_last(parsed, "--start") is .Some(v) { append_query_param(mut q, "start", v) }
+        if flag_last(parsed, "--end") is .Some(v) { append_query_param(mut q, "end", v) }
+        if flag_last(parsed, "--max-chars") is .Some(v) { append_query_param(mut q, "max_chars", v) }
+        if flag_last(parsed, "--fields") is .Some(v) { append_query_param(mut q, "fields", v) }
+        if has_bool(parsed, "--retry") { append_query_param(mut q, "retry", "true") }
+
+        let resp = http_get(client, "/v1/transcripts/${video_id}${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        return format_transcript_result(resp.body, json_mode, mut out_buf)
+    }
+
+    if cm.name == "transcripts quote" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "transcripts quote needs an argument: arcmira transcripts quote <video-url-or-id>", json_mode, cm.name)
+        }
+        let raw_vid = parsed.positionals[0];
+        let vid_opt = clip.extract_video_id(raw_vid);
+        let .Some(video_id) = vid_opt else {
+            return usage_err("invalid_video", "\"${raw_vid}\" is not a YouTube video id or URL", json_mode, cm.name)
+        };
+        let resp = http_get(client, "/v1/transcripts/${video_id}/quote")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        write_pretty_json_line(resp.body, mut out_buf);
+        return CliResult { code: 0, stdout: "", stderr: "" }
+    }
+
+    if cm.name == "mentions" {
+        if parsed.positionals.len() > 1 {
+            return usage_err("unexpected_argument", "mentions takes at most one argument, got ${parsed.positionals.len()}; quote a name with spaces", json_mode, cm.name)
+        }
+        if check_dates(parsed, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 100, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--entity", false, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--channel", true, cm.name, json_mode) is .Some(e) { return e }
+        if parsed.positionals.len() == 1 {
+            if check_entity_id(parsed.positionals[0], "mentions", cm.name, json_mode) is .Some(e) { return e }
+        }
+        let pos_ent: Option<str> = if parsed.positionals.len() == 1 { .Some(parsed.positionals[0].clone()) } else { .None };
+        let flag_ent = flag_last(parsed, "--entity");
+        if pos_ent is .Some(pe) && flag_ent is .Some(fe) && pe != fe {
+            return usage_err("invalid_option", "mentions got two different entities (\"${pe}\" and \"${fe}\")", json_mode, cm.name)
+        }
+        let ent_id = pos_ent ?? flag_ent ?? "";
+        if ent_id.is_empty() {
+            return usage_err_hint("missing_entity", "mentions needs an ent_ id: arcmira mentions ent_14", json_mode, "try: arcmira resolve <name>", cm.name)
+        }
+        let appearance = flag_last(parsed, "--appearance") ?? "";
+        let is_app_flag = has_bool(parsed, "--is-appearance");
+        if !appearance.is_empty() && is_app_flag {
+            return usage_err("invalid_option", "use either --appearance or --is-appearance, not both", json_mode, cm.name)
+        }
+
+        let q = std.bytes.Bytes.with_capacity(96);
+        append_query_param(mut q, "entity_id", ent_id);
+        if flag_last(parsed, "--channel") is .Some(v) { append_query_param(mut q, "channel_id", v) }
+        if flag_last(parsed, "--q") is .Some(v) { append_query_param(mut q, "q", v) }
+        if flag_last(parsed, "--sentiment") is .Some(v) { append_query_param(mut q, "sentiment", v) }
+        if appearance == "appearances" || is_app_flag { append_query_param(mut q, "is_appearance", "true") }
+        else if appearance == "mentions" { append_query_param(mut q, "is_appearance", "false") }
+        if flag_last(parsed, "--after") is .Some(v) { append_query_param(mut q, "after", v) }
+        let sent_before = flag_last(parsed, "--before") ?? "";
+        if !sent_before.is_empty() { append_query_param(mut q, "before", sent_before) }
+        if flag_last(parsed, "--details") is .Some(v) && v == "full" { append_query_param(mut q, "details", "full") }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+        if flag_last(parsed, "--cursor") is .Some(v) { append_query_param(mut q, "cursor", v) }
+
+        let resp = http_get(client, "/v1/mentions${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_mentions_human(resp.body, sent_before, args)
+    }
+
+    if cm.name == "momentum" {
+        if parsed.positionals.len() == 0 {
+            return usage_err("missing_argument", "momentum needs an argument: arcmira momentum <ent_...> [ent_... up to 4] [--days N]", json_mode, cm.name)
+        }
+        if parsed.positionals.len() > 4 {
+            return usage_err("too_many_entities", "momentum takes one to four entities", json_mode, cm.name)
+        }
+        if check_int_range(parsed, "--days", 7, 365, cm.name, json_mode) is .Some(e) { return e }
+        loop (i: u64 = 0) {
+            if i >= parsed.positionals.len() { break }
+            if check_entity_id(parsed.positionals[i], "momentum", cm.name, json_mode) is .Some(e) { return e }
+            continue(i + 1)
+        }
+        let days_q = if flag_last(parsed, "--days") is .Some(d) { "?days=${encode_query(d)}" } else { "" };
+        let bodies = Vec.with_capacity<str>(parsed.positionals.len());
+        let wrapped = std.bytes.Bytes.with_capacity(512);
+        wrapped.push_str("{\"momentum\":[");
+        loop (i: u64 = 0) {
+            if i >= parsed.positionals.len() { break }
+            let resp = http_get(client, "/v1/entities/${parsed.positionals[i]}/momentum${days_q}")?;
+            if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+            if resp.status >= 400 { return format_http_error(resp, json_mode) }
+            if i > 0 { wrapped.push_byte(44) }
+            wrapped.push_str(resp.body);
+            bodies.push(resp.body);
+            continue(i + 1)
+        }
+        wrapped.push_str("]}");
+        if json_mode { write_pretty_json_line(wrapped.into_str_lossy(), mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_momentum_human(bodies.view_of())
+    }
+
+    if cm.name == "recommendations" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "recommendations needs an argument: arcmira recommendations <ent_...> [--kind sponsored|organic|mention|all] [--channel UC...] [--after DATE] [--before DATE] [--limit N] [--cursor C]", json_mode, cm.name)
+        }
+        if check_entity_id(parsed.positionals[0], "recommendations", cm.name, json_mode) is .Some(e) { return e }
+        if check_dates(parsed, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 100, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--channel", true, cm.name, json_mode) is .Some(e) { return e }
+        let kind = flag_last(parsed, "--kind") ?? "all";
+        if kind != "sponsored" && kind != "organic" && kind != "mention" && kind != "all" {
+            return usage_err("invalid_option", "--kind must be one of sponsored, organic, mention, all, got \"${kind}\"", json_mode, cm.name)
+        }
+
+        let q = std.bytes.Bytes.with_capacity(96);
+        append_query_param(mut q, "entity_id", parsed.positionals[0]);
+        if kind != "all" { append_query_param(mut q, "class", kind) }
+        if flag_last(parsed, "--channel") is .Some(v) { append_query_param(mut q, "channel_id", v) }
+        if flag_last(parsed, "--after") is .Some(v) { append_query_param(mut q, "after", v) }
+        let sent_before = flag_last(parsed, "--before") ?? "";
+        if !sent_before.is_empty() { append_query_param(mut q, "before", sent_before) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+        if flag_last(parsed, "--cursor") is .Some(v) { append_query_param(mut q, "cursor", v) }
+
+        let resp = http_get(client, "/v1/recommendations${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_recommendations_human(resp.body, sent_before, args)
+    }
+
+    if cm.name == "sponsors" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "sponsors needs an argument: arcmira sponsors <UC...> [--min-ad-reads N] [--status active|lapsed|ended|uncertain] [--limit N]", json_mode, cm.name)
+        }
+        if check_channel_id(parsed.positionals[0], "sponsors", cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--min-ad-reads", 1, 100, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 200, cm.name, json_mode) is .Some(e) { return e }
+        let q = std.bytes.Bytes.new();
+        if flag_last(parsed, "--min-ad-reads") is .Some(v) { append_query_param(mut q, "min_ad_reads", v) }
+        if flag_last(parsed, "--status") is .Some(v) { append_query_param(mut q, "status", v) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+        let resp = http_get(client, "/v1/channels/${parsed.positionals[0]}/sponsors${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_sponsors_human(resp.body)
+    }
+
+    if cm.name == "episodes" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "episodes needs an argument: arcmira episodes <UC...> [--after DATE] [--before DATE] [--limit N] [--cursor C]", json_mode, cm.name)
+        }
+        if check_channel_id(parsed.positionals[0], "episodes", cm.name, json_mode) is .Some(e) { return e }
+        if check_dates(parsed, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 25, cm.name, json_mode) is .Some(e) { return e }
+        let q = std.bytes.Bytes.new();
+        if flag_last(parsed, "--after") is .Some(v) { append_query_param(mut q, "after", v) }
+        if flag_last(parsed, "--before") is .Some(v) { append_query_param(mut q, "before", v) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+        if flag_last(parsed, "--cursor") is .Some(v) { append_query_param(mut q, "cursor", v) }
+        let resp = http_get(client, "/v1/channels/${parsed.positionals[0]}/videos${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_episodes_human(resp.body, args)
+    }
+
+    if cm.name == "occurrences" {
+        if flag_count(parsed, "--channel") + flag_count(parsed, "--entity") + flag_count(parsed, "--video") == 0 {
+            return usage_err("missing_scope", "occurrences needs at least one --channel, --entity or --video", json_mode, cm.name)
+        }
+        if check_dates(parsed, cm.name, json_mode) is .Some(e) { return e }
+        if check_int_range(parsed, "--limit", 1, 40, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--channel", true, cm.name, json_mode) is .Some(e) { return e }
+        if check_id_flag_list(parsed, "--entity", false, cm.name, json_mode) is .Some(e) { return e }
+        loop (vi: u64 = 0) {
+            if vi >= parsed.flags.len() { break }
+            if parsed.flags[vi].key == "--video" {
+                let vid = parsed.flags[vi].val;
+                if !clip.is_video_id(vid) {
+                    return usage_err("invalid_video", "\"${vid}\" is not an 11-character YouTube video id", json_mode, cm.name)
+                }
+            }
+            continue(vi + 1)
+        }
+        let q = std.bytes.Bytes.new();
+        if flag_all_joined(parsed, "--channel") is .Some(v) { append_query_param(mut q, "channel_ids", v) }
+        if flag_all_joined(parsed, "--entity") is .Some(v) { append_query_param(mut q, "entity_ids", v) }
+        if flag_all_joined(parsed, "--video") is .Some(v) { append_query_param(mut q, "video_ids", v) }
+        if flag_all_joined(parsed, "--type") is .Some(v) { append_query_param(mut q, "entity_types", v) }
+        if flag_last(parsed, "--mode") is .Some(v) { append_query_param(mut q, "mode", v) }
+        if flag_last(parsed, "--after") is .Some(v) { append_query_param(mut q, "after", v) }
+        if flag_last(parsed, "--before") is .Some(v) { append_query_param(mut q, "before", v) }
+        if flag_last(parsed, "--limit") is .Some(v) { append_query_param(mut q, "limit", v) }
+        let resp = http_get(client, "/v1/mentions/counts${q.into_str_lossy()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_occurrences_human(resp.body)
+    }
+
+    if cm.name == "status" {
+        if parsed.positionals.len() == 1 {
+            if check_channel_id(parsed.positionals[0], "status", cm.name, json_mode) is .Some(e) { return e }
+        }
+        let path = if parsed.positionals.len() == 1 { "/v1/channels/${parsed.positionals[0]}/coverage" } else { "/v1/me" };
+        let resp = http_get(client, path)?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_status_human(resp.body, key_source)
+    }
+
+    if cm.name == "whoami" {
+        let resp = http_get(client, "/v1/me")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_whoami_human(resp.body, key_source)
+    }
+
+    if cm.name == "monitors list" {
+        let resp = http_get(client, "/v1/monitors")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_monitors_list_human(resp.body)
+    }
+
+    if cm.name == "monitors trackers" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "monitors trackers needs an argument", json_mode, cm.name)
+        }
+        let resp = http_get(client, "/v1/monitors/${parsed.positionals[0]}/trackers")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_trackers_human(resp.body, "This monitor follows nothing yet. Add entities: arcmira monitors add <monitor-id> ent_14")
+    }
+
+    if cm.name == "trackers list" {
+        let resp = http_get(client, "/v1/trackers")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_trackers_human(resp.body, "No trackers. Follow a name in a monitor: arcmira follow Ramp --type org --monitor <monitor-id>")
+    }
+
+    if cm.name == "trackers create" {
+        let name_text = join_words(parsed.positionals.view_of());
+        if name_text.trim().len() < 2 {
+            return usage_err("invalid_query", "trackers create needs a query of 2 or more characters", json_mode, cm.name)
+        }
+        let typ_opt = flag_last(parsed, "--type");
+        let .Some(raw_type) = typ_opt else {
+            return usage_err("missing_type", "trackers create needs --type: person, organization (or org), product, topic or channel", json_mode, cm.name)
+        };
+        if raw_type == "channel" {
+            if check_channel_id(name_text, "a channel follow", cm.name, json_mode) is .Some(e) { return e }
+        }
+        let mon_opt = flag_last(parsed, "--monitor");
+        let .Some(mon_id) = mon_opt else {
+            return usage_err_hint("missing_monitor", "trackers create needs --monitor: every tracker lives in a monitor, which sets how it alerts", json_mode, "try: arcmira monitors list", cm.name)
+        };
+        let api_type = if raw_type == "org" { "organization" } else { raw_type };
+        let body = std.bytes.Bytes.with_capacity(128);
+        body.push_str("{\"names\":[{\"name\":");
+        std.json.push_str(mut body, name_text);
+        body.push_str(",\"type\":");
+        std.json.push_str(mut body, api_type);
+        body.push_str("}]");
+        if flag_last(parsed, "--person-match-mode") is .Some(pmm) {
+            body.push_str(",\"person_match_mode\":");
+            std.json.push_str(mut body, pmm)
+        }
+        body.push_byte(125);
+        let resp = http_mutate(client, .Post, "/v1/monitors/${mon_id}/entities", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        return format_monitor_entities_result(resp.body, json_mode, mut out_buf)
+    }
+
+    if cm.name == "monitors create" {
+        let name_text = join_words(parsed.positionals.view_of());
+        let freq_opt = flag_last(parsed, "--frequency");
+        let .Some(freq) = freq_opt else {
+            return usage_err("missing_frequency", "monitors create needs --frequency: realtime (as it happens), hourly, daily or weekly (a digest)", json_mode, cm.name)
+        };
+        let body = std.bytes.Bytes.with_capacity(192);
+        body.push_str("{\"name\":");
+        std.json.push_str(mut body, name_text);
+        body.push_str(",\"notify_frequency\":");
+        std.json.push_str(mut body, freq);
+        let emails = Vec.new<str>();
+        loop (ei: u64 = 0) {
+            if ei >= parsed.flags.len() { break }
+            if parsed.flags[ei].key == "--email" { emails.push(parsed.flags[ei].val.clone()) }
+            continue(ei + 1)
+        }
+        if emails.len() > 0 {
+            body.push_str(",\"notify_emails\":");
+            json_array_of_strings(mut body, emails.view_of())
+        }
+        if flag_last(parsed, "--webhook-url") is .Some(wu) {
+            body.push_str(",\"notify_webhook\":true,\"webhook_url\":");
+            std.json.push_str(mut body, wu)
+        }
+        if flag_last(parsed, "--slack-channel") is .Some(sc) {
+            body.push_str(",\"notify_slack\":true,\"slack_channel_id\":");
+            std.json.push_str(mut body, sc);
+            if flag_last(parsed, "--slack-integration") is .Some(si) {
+                body.push_str(",\"slack_integration_id\":");
+                std.json.push_str(mut body, si)
+            }
+        }
+        body.push_byte(125);
+        let resp = http_mutate(client, .Post, "/v1/monitors", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_monitor_mutation_human(resp.body)
+    }
+
+    if cm.name == "monitors update" {
+        if parsed.positionals.len() != 1 {
+            return usage_err("missing_argument", "monitors update needs a monitor id", json_mode, cm.name)
+        }
+        let do_pause = has_bool(parsed, "--pause");
+        let do_resume = has_bool(parsed, "--resume");
+        if do_pause && do_resume {
+            return usage_err("invalid_option", "pass --pause or --resume, not both", json_mode, cm.name)
+        }
+        let body = std.bytes.Bytes.with_capacity(128);
+        body.push_byte(123);
+        let any_field = false;
+        if flag_last(parsed, "--name") is .Some(nm) {
+            body.push_str("\"name\":");
+            std.json.push_str(mut body, nm);
+            any_field = true
+        }
+        if flag_last(parsed, "--frequency") is .Some(fr) {
+            if any_field { body.push_byte(44) }
+            body.push_str("\"notify_frequency\":");
+            std.json.push_str(mut body, fr);
+            any_field = true
+        }
+        if do_pause || do_resume {
+            if any_field { body.push_byte(44) }
+            body.push_str("\"paused\":");
+            body.push_str(if do_pause { "true" } else { "false" });
+            any_field = true
+        }
+        if !any_field {
+            return usage_err("missing_field", "monitors update needs a field to change, like --pause", json_mode, cm.name)
+        }
+        body.push_byte(125);
+        let resp = http_mutate(client, .Patch, "/v1/monitors/${parsed.positionals[0]}", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_monitor_mutation_human(resp.body)
+    }
+
+    if cm.name == "monitors add" || cm.name == "monitors attach" {
+        if parsed.positionals.len() < 2 {
+            return usage_err("missing_argument", "${cm.name} takes a monitor id and 1 to 90 ids", json_mode, cm.name)
+        }
+        let mon_id = parsed.positionals[0];
+        let ids = Vec.with_capacity<str>(parsed.positionals.len() - 1);
+        loop (i: u64 = 1) {
+            if i >= parsed.positionals.len() { break }
+            let id = parsed.positionals[i];
+            if cm.name == "monitors add" {
+                if check_entity_id(id, "monitors add", cm.name, json_mode) is .Some(e) { return e }
+            } else if !clip.is_tracker_id(id) {
+                return usage_err_hint("id_required", "monitors attach takes tracker ids like trk_..., got \"${id}\"", json_mode, "try: arcmira trackers list", cm.name)
+            }
+            ids.push(id.clone());
+            continue(i + 1)
+        }
+        let body = std.bytes.Bytes.with_capacity(128);
+        if cm.name == "monitors add" {
+            body.push_str("{\"entity_ids\":");
+            json_array_of_strings(mut body, ids.view_of());
+            body.push_byte(125);
+            let resp = http_mutate(client, .Post, "/v1/monitors/${mon_id}/entities", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+            if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+            if resp.status >= 400 { return format_http_error(resp, json_mode) }
+            return format_monitor_entities_result(resp.body, json_mode, mut out_buf)
+        }
+        body.push_str("{\"tracker_ids\":");
+        json_array_of_strings(mut body, ids.view_of());
+        body.push_byte(125);
+        let resp = http_mutate(client, .Post, "/v1/monitors/${mon_id}/trackers", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        let b: [u8] = resp.body;
+        let doc = std.json.Value.parse_bytes(b) catch {
+            std.json.Bad { .. } => return CliResult { code: 0, stdout: "${resp.body}\n", stderr: "" }
+        };
+        let cnt = json_u64_opt(doc, "attached_count") ?? 0;
+        let mid = json_str_or(doc, "monitor_id", mon_id);
+        let msg = json_str_or(doc, "message", "Attached.");
+        return CliResult { code: 0, stdout: "${cnt} attached to ${mid}. ${msg}\n", stderr: "" }
+    }
+
+    if cm.name == "integrations slack" {
+        let resp = http_get(client, "/v1/integrations/slack")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_slack_human(resp.body)
+    }
+
+    if cm.name == "feedback" {
+        let notes = join_words(parsed.positionals.view_of()).trim();
+        if notes.len() < 2 {
+            return usage_err("invalid_query", "feedback needs a query of 2 or more characters", json_mode, cm.name)
+        }
+        let cat = flag_last(parsed, "--category") ?? "other";
+        if cat != "wrong_entity" && cat != "bad_data" && cat != "missing" && cat != "slow" && cat != "confusing" && cat != "other" {
+            return usage_err("invalid_option", "--category must be one of wrong_entity, bad_data, missing, slow, confusing, other, got \"${cat}\"", json_mode, cm.name)
+        }
+        if flag_last(parsed, "--mcp-call-id") is .Some(mc) && !clip.is_mcp_call_id(mc) {
+            return usage_err("invalid_option", "--mcp-call-id must be mcpc_ followed by 32 lowercase hex digits, got \"${mc}\"", json_mode, cm.name)
+        }
+        let body = std.bytes.Bytes.with_capacity(192);
+        body.push_str("{\"type\":\"experience\",\"category\":");
+        std.json.push_str(mut body, cat);
+        body.push_str(",\"notes\":");
+        std.json.push_str(mut body, notes);
+        if flag_last(parsed, "--source-url") is .Some(su) {
+            body.push_str(",\"source_url\":");
+            std.json.push_str(mut body, su)
+        }
+        if flag_last(parsed, "--request-id") is .Some(ri) {
+            body.push_str(",\"request_id\":");
+            std.json.push_str(mut body, ri)
+        }
+        if flag_last(parsed, "--mcp-call-id") is .Some(mc) {
+            body.push_str(",\"mcp_call_id\":");
+            std.json.push_str(mut body, mc)
+        }
+        body.push_byte(125);
+        let resp = http_mutate(client, .Post, "/v1/feedback", body.into_str_lossy(), "idempotency-key: ${gen_idempotency_key()}")?;
+        if !resp.transport_error.is_empty() { return format_network_error(base_url, resp.transport_error, json_mode) }
+        if resp.status >= 400 { return format_http_error(resp, json_mode) }
+        if json_mode { write_pretty_json_line(resp.body, mut out_buf); return CliResult { code: 0, stdout: "", stderr: "" } }
+        return format_feedback_human(resp.body)
+    }
+
+    usage_err("unknown_command", "unknown command \"${cm.name}\"", json_mode, "")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args();
+    if args.len() == 0 {
+        std.sys.Stdio.write_out(top_help_text())?;
+        return 0
+    }
+    if args.len() == 1 {
+        let a0 = args[0];
+        if a0 == "--version" || a0 == "-v" {
+            std.sys.Stdio.write_out(version_text())?;
+            return 0
+        }
+        if a0 == "--help" || a0 == "-h" {
+            std.sys.Stdio.write_out(top_help_text())?;
+            return 0
+        }
+    }
+    provide { Curl } {
+        let out_buf = std.bytes.Bytes.new();
+        let result = run_cli(args, mut out_buf)?;
+        if !out_buf.is_empty() { std.sys.Stdio.write_out(out_buf.view_of())? }
+        if !result.stdout.is_empty() { std.sys.Stdio.write_out(result.stdout)? }
+        if !result.stderr.is_empty() { std.sys.Stdio.eprintln(result.stderr) }
+        result.code
+    }
+}

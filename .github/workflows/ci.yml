@@ -21,3 +21,41 @@ jobs:
       - run: npm test
       - run: npm run test:types
       - run: npm run test:generation
+
+  # Linux x64 fast parity & security verification for the native Blood CLI.
+  # Runs on ubuntu-latest (Linux x64) for fast, low-cost PR verification.
+  blood-verify:
+    runs-on: ubuntu-latest
+    env:
+      BLOOD_VERSION: "0.0.23"
+      BLOOD_INSTALL_DIR: ${{ runner.temp }}/blood-0.0.23
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install native deps (clang + libcurl headers)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libcurl4-openssl-dev
+      - name: Cache Blood toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BLOOD_INSTALL_DIR }}
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
+      - name: Install pinned Blood toolchain (SHA-256 verified)
+        run: |
+          bash scripts/install-blood-ci.sh
+          echo "${{ env.BLOOD_INSTALL_DIR }}" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Verify Blood version matches package.json
+        run: node scripts/sync-blood-version.mjs --check
+      - name: Verify Blood CLI (fast parity + lint=0 + 32-seed Tape + size ratchet)
+        run: node blood-cli/verify-blood.mjs --fast
+      - name: Test hybrid POSIX dispatcher + packaging dry-run
+        run: node --test tests/blood-dispatcher.test.mjs
