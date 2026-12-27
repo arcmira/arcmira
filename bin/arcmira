@@ -1,0 +1,147 @@
+#!/bin/sh
+# Hybrid native-first POSIX dispatcher for arcmira-cli.
+#
+# Rollout controls:
+#   ARCMIRA_USE_NODE=1   Instant kill-switch: always run Node dist/cli/main.js.
+#   ARCMIRA_NATIVE=1     Opt-in canary flag when invoked as `arcmira`.
+#   ARCMIRA_NATIVE_BIN   Explicit path to a native arcmira-blood binary (dev/tests).
+#
+# When invoked via `arcmira-native`, native fast-path is enabled by default
+# (unless ARCMIRA_USE_NODE=1). To promote native to default for `arcmira` after
+# canary soak, flip ARCMIRA_NATIVE_DEFAULT=0 -> 1 below.
+set -eu
+
+ARCMIRA_NATIVE_DEFAULT=0
+
+# 1. Resolve package root with minimal subshells (0 forks when invoked via non-symlink abs path).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in
+    /*) SELF="$LINK" ;;
+    *)  SELF="${SELF%/*}/$LINK" ;;
+  esac
+done
+case "$SELF" in
+  /*) SCRIPT_DIR="${SELF%/*}" ;;
+  */*) SCRIPT_DIR="$(CDPATH= cd -- "${SELF%/*}" && pwd)" ;;
+  *) SCRIPT_DIR="$PWD" ;;
+esac
+PKG_ROOT="${SCRIPT_DIR%/*}"
+NODE_ENTRY="$PKG_ROOT/dist/cli/main.js"
+
+run_node() {
+  exec node "$NODE_ENTRY" "$@"
+}
+
+# 2. Explicit kill-switch always wins.
+if [ "${ARCMIRA_USE_NODE:-0}" = "1" ]; then
+  run_node "$@"
+fi
+
+# 3. Check rollout gate (0 forks: pure POSIX parameter expansion for basename).
+INVOKED_NAME="${0##*/}"
+USE_NATIVE="$ARCMIRA_NATIVE_DEFAULT"
+if [ "$INVOKED_NAME" = "arcmira-native" ] || [ "${ARCMIRA_NATIVE:-0}" = "1" ]; then
+  USE_NATIVE=1
+fi
+if [ "$USE_NATIVE" != "1" ]; then
+  run_node "$@"
+fi
+
+# 4. Route Node-only commands, subcommand --help, and advanced api flags to Node.
+FIRST_CMD=""
+SECOND_CMD=""
+HAS_HELP=0
+PREV_TAKES_VAL=0
+for arg in "$@"; do
+  if [ "$PREV_TAKES_VAL" = "1" ]; then
+    PREV_TAKES_VAL=0
+    continue
+  fi
+  case "$arg" in
+    --key|--base-url|--profile|--jq)
+      PREV_TAKES_VAL=1
+      continue
+      ;;
+    --help|-h)
+      HAS_HELP=1
+      ;;
+    --paginate|-F|--field|--verbose|--dry-run|--force|--yes|-y|--profile=*|--jq=*|--body|--body=@*|--body=-)
+      run_node "$@"
+      ;;
+    -*)
+      ;;
+    *)
+      if [ -z "$FIRST_CMD" ]; then
+        FIRST_CMD="$arg"
+      elif [ -z "$SECOND_CMD" ]; then
+        SECOND_CMD="$arg"
+      fi
+      ;;
+  esac
+done
+
+# Subcommand --help (e.g. `arcmira search --help`) delegates to Node for exact per-command docs.
+if [ -n "$FIRST_CMD" ] && [ "$HAS_HELP" = "1" ]; then
+  run_node "$@"
+fi
+
+# Commands intentionally kept in Node/TS (interactive setup/skills, auth, OpenAPI schema, docs MCP, FFmpeg clip).
+case "$FIRST_CMD" in
+  setup|skills|login|logout|auth|schema|docs|examples|help|keys)
+    run_node "$@"
+    ;;
+  clip)
+    if [ "$SECOND_CMD" != "sidx" ]; then
+      run_node "$@"
+    fi
+    ;;
+esac
+
+# 5. Locate matching native binary (0 forks with ARCMIRA_NATIVE_BIN, <=1 fork otherwise).
+NATIVE_BIN=""
+if [ -n "${ARCMIRA_NATIVE_BIN:-}" ]; then
+  NATIVE_BIN="$ARCMIRA_NATIVE_BIN"
+else
+  PLAT=""
+  # Single `uname -srm` call instead of 4 separate subshells.
+  UNAME_OUT="$(uname -srm)"
+  OS_RAW="${UNAME_OUT%% *}"
+  REST="${UNAME_OUT#* }"
+  REL_RAW="${REST%% *}"
+  ARCH_RAW="${REST#* }"
+  case "$OS_RAW:$ARCH_RAW" in
+    Darwin:arm64)
+      # Blood macOS binaries target macOS 15.0+ (Darwin kernel major >= 24).
+      DARWIN_MAJOR="${REL_RAW%%.*}"
+      if [ "${DARWIN_MAJOR:-0}" -ge 24 ] 2>/dev/null; then
+        PLAT="darwin-arm64"
+      fi
+      ;;
+    Linux:x86_64|Linux:amd64)
+      PLAT="linux-x64"
+      ;;
+    Linux:aarch64|Linux:arm64)
+      PLAT="linux-arm64"
+      ;;
+  esac
+
+  if [ -n "$PLAT" ]; then
+    for cand in \
+      "$PKG_ROOT/bin/native/$PLAT/arcmira-blood" \
+      "$PKG_ROOT/blood-cli/target/arcmira-blood"; do
+      if [ -x "$cand" ]; then
+        NATIVE_BIN="$cand"
+        break
+      fi
+    done
+  fi
+fi
+
+# 6. Execute native binary directly (zero Node startup), or fall back cleanly to Node.
+if [ -n "$NATIVE_BIN" ] && [ -x "$NATIVE_BIN" ]; then
+  exec "$NATIVE_BIN" "$@"
+fi
+
+run_node "$@"

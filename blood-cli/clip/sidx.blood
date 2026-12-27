@@ -1,0 +1,381 @@
+namespace arcmira.clip
+
+const MAX_SAFE_INT: u64 = 9007199254740991
+const BOX_FTYP: u32 = 1718909296
+const BOX_MOOV: u32 = 1836019574
+const BOX_SIDX: u32 = 1936286840
+
+@derive(Copy, Eq)
+pub enum SidxError {
+    NotFound
+    Truncated
+    UnsupportedVersion
+    ZeroTimescale
+    MalformedBox
+    SafeIntOverflow
+}
+
+@derive(Copy)
+pub struct SidxReference {
+    pub offset: u64
+    pub size: u64
+    pub duration: f64
+    pub time: f64
+    pub starts_with_sap: bool
+}
+
+@derive(Copy)
+pub struct IsoBounds {
+    pub init_end: u64
+    pub sidx_start: u64
+    pub sidx_end: u64
+    pub first_segment_offset: u64
+    pub complete: bool
+}
+
+@derive(Copy)
+pub struct SidxBoxSpan {
+    pub start: u64
+    pub header_size: u64
+    pub end: u64
+}
+
+@derive(Copy)
+priv struct BoxHeader {
+    box_type: u32
+    header_size: u64
+    end: u64
+}
+
+pub struct SidxWindow {
+    pub actual_start: f64
+    pub actual_end: f64
+    pub byte_start: u64
+    pub byte_end: u64
+    pub refs: Vec<SidxReference>
+}
+
+pub fn read_u16_be(bytes: [u8], at: u64) -> u64 {
+    if at + 2 > bytes.len() { return 0 }
+    (bytes[at].to_u64() << 8) | bytes[at + 1].to_u64()
+}
+
+pub fn read_u32_be(bytes: [u8], at: u64) -> u64 {
+    if at + 4 > bytes.len() { return 0 }
+    (bytes[at].to_u64() << 24) | (bytes[at + 1].to_u64() << 16) | (bytes[at + 2].to_u64() << 8) | bytes[at + 3].to_u64()
+}
+
+pub fn read_u64_be(bytes: [u8], at: u64) -> u64 {
+    if at + 8 > bytes.len() { return 0 }
+    (read_u32_be(bytes, at) << 32) | read_u32_be(bytes, at + 4)
+}
+
+priv fn checked_safe_add(a: u64, b: u64) -> u64 fails { SidxError } {
+    if a > MAX_SAFE_INT || b > MAX_SAFE_INT - a { fail .SafeIntOverflow }
+    a + b
+}
+
+priv fn read_box_header(bytes: [u8], offset: u64) -> Option<BoxHeader> fails { SidxError } {
+    if offset > bytes.len() || bytes.len() - offset < 8 { return .None }
+    let raw_size = read_u32_be(bytes, offset);
+    let box_type = read_u32_be(bytes, offset + 4).to_u32();
+    if raw_size == 0 {
+        return .Some(BoxHeader { box_type: box_type, header_size: 8, end: bytes.len() })
+    }
+    if raw_size == 1 {
+        if bytes.len() - offset < 16 { return .None }
+        let large_size = read_u64_be(bytes, offset + 8);
+        if large_size < 16 { fail .MalformedBox }
+        let end = checked_safe_add(offset, large_size)?;
+        return .Some(BoxHeader { box_type: box_type, header_size: 16, end: end })
+    }
+    if raw_size < 8 { fail .MalformedBox }
+    let end = checked_safe_add(offset, raw_size)?;
+    .Some(BoxHeader { box_type: box_type, header_size: 8, end: end })
+}
+
+pub fn find_sidx_box(bytes: [u8]) -> Option<SidxBoxSpan> fails { SidxError } {
+    let total = bytes.len();
+    loop (offset: u64 = 0) {
+        if offset > total || total - offset < 8 { break }
+        let maybe_box = read_box_header(bytes, offset)?;
+        let .Some(hdr) = maybe_box else { break };
+        if hdr.box_type == BOX_SIDX {
+            return .Some(SidxBoxSpan { start: offset, header_size: hdr.header_size, end: hdr.end })
+        }
+        if hdr.end <= offset || hdr.end > total { break }
+        continue(hdr.end)
+    }
+    .None
+}
+
+@derive(Copy)
+priv struct SidxHeader {
+    timescale: u64
+    earliest: u64
+    first_offset: u64
+    count: u64
+    entries_at: u64
+    box_end: u64
+}
+
+priv fn parse_sidx_header(bytes: [u8]) -> SidxHeader fails { SidxError } {
+    let maybe_found = find_sidx_box(bytes)?;
+    let .Some(found) = maybe_found else { fail .NotFound };
+    if found.end > bytes.len() { fail .Truncated }
+
+    let body_start = found.start + found.header_size;
+    if found.end < body_start || found.end - body_start < 12 { fail .Truncated }
+
+    let version = bytes[body_start];
+    if version != 0 && version != 1 { fail .UnsupportedVersion }
+
+    let timescale = read_u32_be(bytes, body_start + 8);
+    if timescale == 0 { fail .ZeroTimescale }
+
+    let time_field_bytes: u64 = if version == 0 { 4 } else { 8 };
+    let p_timing = body_start + 12;
+    let header_need = time_field_bytes * 2 + 4;
+    if found.end < p_timing || found.end - p_timing < header_need { fail .Truncated }
+
+    let earliest = if version == 0 { read_u32_be(bytes, p_timing) } else { read_u64_be(bytes, p_timing) };
+    let first_offset = if version == 0 { read_u32_be(bytes, p_timing + time_field_bytes) } else { read_u64_be(bytes, p_timing + time_field_bytes) };
+    let p_count = p_timing + time_field_bytes * 2 + 2;
+    let count = read_u16_be(bytes, p_count);
+    let entries_at = p_count + 2;
+
+    if found.end < entries_at || found.end - entries_at < count * 12 { fail .Truncated }
+    SidxHeader {
+        timescale: timescale,
+        earliest: earliest,
+        first_offset: first_offset,
+        count: count,
+        entries_at: entries_at,
+        box_end: found.end
+    }
+}
+
+pub fn parse_sidx(bytes: [u8]) -> Vec<SidxReference> fails { SidxError } {
+    let hdr = parse_sidx_header(bytes)?;
+    let result = Vec.with_capacity<SidxReference>(hdr.count);
+    let timescale_f = hdr.timescale.to_f64();
+    let cur_offset = checked_safe_add(hdr.box_end, hdr.first_offset)?;
+
+    loop (i: u64 = 0, p: u64 = hdr.entries_at, off: u64 = cur_offset, t: u64 = hdr.earliest) {
+        if i >= hdr.count { break }
+        let ref_word = read_u32_be(bytes, p);
+        let dur_word = read_u32_be(bytes, p + 4);
+        let sap_word = read_u32_be(bytes, p + 8);
+
+        let ref_size = ref_word & 2147483647;
+        if (ref_word & 2147483648) == 0 {
+            if off > MAX_SAFE_INT { fail .SafeIntOverflow }
+            result.push(SidxReference {
+                offset: off,
+                size: ref_size,
+                duration: dur_word.to_f64() / timescale_f,
+                time: t.to_f64() / timescale_f,
+                starts_with_sap: (sap_word & 2147483648) != 0
+            })
+        }
+        let next_off = checked_safe_add(off, ref_size)?;
+        let next_t = t + dur_word;
+        continue(i + 1, p + 12, next_off, next_t)
+    }
+
+    result
+}
+
+pub fn find_init_and_sidx_bounds(bytes: [u8]) -> IsoBounds fails { SidxError } {
+    let total = bytes.len();
+    let init_end: u64 = 0;
+    let found_sidx = false;
+    let sidx_start: u64 = 0;
+    let sidx_end: u64 = 0;
+
+    loop (offset: u64 = 0) {
+        if offset > total || total - offset < 8 { break }
+        let maybe_box = read_box_header(bytes, offset)?;
+        let .Some(hdr) = maybe_box else { break };
+        if hdr.box_type == BOX_FTYP || hdr.box_type == BOX_MOOV {
+            if hdr.end > init_end { init_end = hdr.end }
+        } else if hdr.box_type == BOX_SIDX {
+            found_sidx = true;
+            sidx_start = offset;
+            sidx_end = hdr.end;
+            break
+        }
+        if hdr.end <= offset || hdr.end > total { break }
+        continue(hdr.end)
+    }
+
+    if !found_sidx { fail .NotFound }
+    if sidx_end > total {
+        return IsoBounds {
+            init_end: init_end,
+            sidx_start: sidx_start,
+            sidx_end: sidx_end,
+            first_segment_offset: sidx_end,
+            complete: false
+        }
+    }
+    let refs = parse_sidx(bytes)?;
+    let first_seg = if refs.len() > 0 { refs[0].offset } else { sidx_end };
+    IsoBounds {
+        init_end: init_end,
+        sidx_start: sidx_start,
+        sidx_end: sidx_end,
+        first_segment_offset: first_seg,
+        complete: first_seg <= total
+    }
+}
+
+pub fn select_sidx_window(refs: [SidxReference], start_sec: f64, end_sec: f64) -> SidxWindow fails { SidxError } {
+    if refs.len() == 0 { fail .NotFound }
+    let first: u64 = refs.len() - 1;
+    loop (i: u64 = 0) {
+        if i >= refs.len() { break }
+        if refs[i].time + refs[i].duration > start_sec {
+            first = i;
+            break
+        }
+        continue(i + 1)
+    }
+    if first > 0 && !refs[first].starts_with_sap {
+        first -= 1
+    }
+    let last = first;
+    loop (j: u64 = first) {
+        if j + 1 >= refs.len() {
+            last = j;
+            break
+        }
+        if refs[j].time + refs[j].duration >= end_sec {
+            last = j;
+            break
+        }
+        continue(j + 1)
+    }
+    let out = Vec.with_capacity<SidxReference>(last - first + 1);
+    loop (k: u64 = first) {
+        if k > last { break }
+        out.push(refs[k]);
+        continue(k + 1)
+    }
+    let first_ref = refs[first];
+    let last_ref = refs[last];
+    SidxWindow {
+        actual_start: first_ref.time,
+        actual_end: last_ref.time + last_ref.duration,
+        byte_start: first_ref.offset,
+        byte_end: last_ref.offset + last_ref.size - 1,
+        refs: out
+    }
+}
+
+priv fn push_f64_json(mut out: std.bytes.Bytes, x: f64) {
+    let tmp: str = "";
+    std.text.push_f64_shortest_compact(mut tmp, x);
+    out.push_str(tmp)
+}
+
+priv fn push_ratio_json(mut out: std.bytes.Bytes, numer: u64, denom: u64, denom_f: f64) {
+    if numer <= MAX_SAFE_INT && numer % denom == 0 {
+        out.push_u64(numer / denom)
+    } else {
+        push_f64_json(mut out, numer.to_f64() / denom_f)
+    }
+}
+
+// Single-pass ISO-BMFF sidx -> compact JSON bytes ending with '\n'.
+// Avoids allocating an intermediate Vec<SidxReference> or string copy.
+pub fn parse_sidx_json_bytes(bytes: [u8]) -> std.bytes.Bytes fails { SidxError } {
+    let hdr = parse_sidx_header(bytes)?;
+    let out = std.bytes.Bytes.with_capacity(hdr.count * 90 + 4);
+    out.push_byte(91);
+    let timescale_f = hdr.timescale.to_f64();
+    let cur_offset = checked_safe_add(hdr.box_end, hdr.first_offset)?;
+    let emitted: u64 = 0;
+
+    loop (i: u64 = 0, p: u64 = hdr.entries_at, off: u64 = cur_offset, t: u64 = hdr.earliest) {
+        if i >= hdr.count { break }
+        let ref_word = read_u32_be(bytes, p);
+        let dur_word = read_u32_be(bytes, p + 4);
+        let sap_word = read_u32_be(bytes, p + 8);
+
+        let ref_size = ref_word & 2147483647;
+        if (ref_word & 2147483648) == 0 {
+            if off > MAX_SAFE_INT { fail .SafeIntOverflow }
+            if emitted > 0 { out.push_byte(44) }
+            out.push_str("{\"offset\":");
+            out.push_u64(off);
+            out.push_str(",\"size\":");
+            out.push_u64(ref_size);
+            out.push_str(",\"duration\":");
+            push_ratio_json(mut out, dur_word, hdr.timescale, timescale_f);
+            out.push_str(",\"time\":");
+            push_ratio_json(mut out, t, hdr.timescale, timescale_f);
+            out.push_str(",\"startsWithSap\":");
+            if (sap_word & 2147483648) != 0 { out.push_str("true}") } else { out.push_str("false}") }
+            emitted += 1
+        }
+        let next_off = checked_safe_add(off, ref_size)?;
+        let next_t = t + dur_word;
+        continue(i + 1, p + 12, next_off, next_t)
+    }
+
+    out.push_str("]\n");
+    out
+}
+
+pub fn format_sidx_json(refs: [SidxReference]) -> str {
+    let out = std.bytes.Bytes.with_capacity(refs.len() * 88 + 4);
+    out.push_byte(91);
+    loop (i: u64 = 0) {
+        if i >= refs.len() { break }
+        if i > 0 { out.push_byte(44) }
+        let r = refs[i];
+        out.push_str("{\"offset\":");
+        out.push_u64(r.offset);
+        out.push_str(",\"size\":");
+        out.push_u64(r.size);
+        out.push_str(",\"duration\":");
+        push_f64_json(mut out, r.duration);
+        out.push_str(",\"time\":");
+        push_f64_json(mut out, r.time);
+        out.push_str(",\"startsWithSap\":");
+        if r.starts_with_sap { out.push_str("true}") } else { out.push_str("false}") }
+        continue(i + 1)
+    }
+    out.push_byte(93);
+    out.into_str_lossy()
+}
+
+pub fn hex_nibble(b: u8) -> i64 {
+    if b >= 48 && b <= 57 { (b - 48).to_i64() }
+    else if b >= 65 && b <= 70 { (b - 55).to_i64() }
+    else if b >= 97 && b <= 102 { (b - 87).to_i64() }
+    else { -1 }
+}
+
+pub fn hex_byte_at(bytes: [u8], at: u64) -> i64 {
+    if at + 2 > bytes.len() { return -1 }
+    let hi = hex_nibble(bytes[at]);
+    let lo = hex_nibble(bytes[at + 1]);
+    if hi < 0 || lo < 0 { return -1 }
+    hi * 16 + lo
+}
+
+pub fn decode_hex(s: str) -> Option<Vec<u8>> {
+    let src: [u8] = s;
+    if src.len() == 0 || src.len() % 2 != 0 { return .None }
+    let out = Vec.with_capacity<u8>(src.len() / 2);
+    loop (i: u64 = 0) {
+        if i >= src.len() { break }
+        let v = hex_byte_at(src, i);
+        if v < 0 { return .None }
+        out.push(v.to_u8());
+        continue(i + 2)
+    }
+    .Some(out)
+}

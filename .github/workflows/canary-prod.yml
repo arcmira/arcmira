@@ -1,0 +1,134 @@
+name: Canary Prod CLI
+on:
+  schedule:
+    # Daily at 13:00 UTC (~5am PT / 6am PT). Zero paid API credits: hits only free endpoints.
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+    inputs:
+      package_spec:
+        description: "npm package spec to verify (default: arcmira@latest)"
+        type: string
+        default: "arcmira@latest"
+      require_native:
+        description: "Fail if bundled bin/native/<platform>/arcmira-blood is missing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  canary:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install published CLI from npm
+        run: npm install -g "${{ inputs.package_spec || 'arcmira@latest' }}" --no-audit --no-fund
+      - name: Run zero-credit live TLS + parity checks against api.arcmira.com
+        env:
+          ARCMIRA_CANARY_API_KEY: ${{ secrets.ARCMIRA_CANARY_API_KEY }}
+          REQUIRE_NATIVE: ${{ inputs.require_native || 'false' }}
+        run: |
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { existsSync } from "node:fs";
+            import { join } from "node:path";
+
+            const npmRoot = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
+            const plat = `${process.platform}-${process.arch}`;
+            const bundledNative = join(npmRoot, "arcmira", "bin", "native", plat, "arcmira-blood");
+            const nativePresent = existsSync(bundledNative);
+            console.log(`bundled_native[${plat}]=${nativePresent} (${bundledNative})`);
+            if (process.env.REQUIRE_NATIVE === "true" && !nativePresent) {
+              console.error("FAIL: require_native=true but bundled native binary is missing");
+              process.exit(1);
+            }
+
+            const hasNativeShim = spawnSync("which", ["arcmira-native"], { encoding: "utf8" }).status === 0;
+            const bin = hasNativeShim ? "arcmira-native" : "arcmira";
+            const run = (args, extraEnv = {}) =>
+              spawnSync(bin, args, {
+                encoding: "utf8",
+                timeout: 30000,
+                env: { ...process.env, HOME: "/tmp/arcmira-canary-nohome", XDG_CONFIG_HOME: "/tmp/arcmira-canary-noxdg", ...extraEnv },
+              });
+
+            const checks = [
+              { name: "version", args: ["--version"], exact: true },
+              { name: "help", args: ["--help"], exact: true },
+              // Free unauthenticated endpoint: proves live HTTPS/TLS cert + SNI + libcurl handshake
+              { name: "live-health-tls", args: ["api", "GET", "/v1/health", "--json"], jsonKeys: ["status"] },
+            ];
+            if (process.env.ARCMIRA_CANARY_API_KEY) {
+              // Free whole-video transcript quote (0 credits)
+              checks.push({
+                name: "live-quote-free",
+                args: ["transcripts", "quote", "dQw4w9WgXcQ", "--key", process.env.ARCMIRA_CANARY_API_KEY, "--json"],
+                jsonKeys: ["video_id", "quote"],
+              });
+            }
+
+            let failed = 0;
+            for (const c of checks) {
+              const nat = run(c.args, { ARCMIRA_NATIVE: "1", ARCMIRA_USE_NODE: "0" });
+              const nod = run(c.args, { ARCMIRA_USE_NODE: "1" });
+              let ok = nat.status === 0 && nod.status === 0 && nat.status === nod.status;
+              if (ok && c.exact) {
+                ok = nat.stdout === nod.stdout && nat.stderr === nod.stderr;
+              }
+              if (ok && c.jsonKeys) {
+                const a = JSON.parse(nat.stdout);
+                const b = JSON.parse(nod.stdout);
+                for (const k of c.jsonKeys) {
+                  if (!(k in a) || !(k in b)) ok = false;
+                }
+              }
+              console.log(`${ok ? "PASS" : "FAIL"} [${c.name}] bin=${bin} native_rc=${nat.status} node_rc=${nod.status}`);
+              if (!ok) {
+                failed++;
+                console.error("  native stderr:", (nat.stderr || "").slice(0, 300));
+                console.error("  node   stderr:", (nod.stderr || "").slice(0, 300));
+              }
+            }
+            if (failed > 0) process.exit(1);
+          '
+      - name: Open or update deduplicated canary failure issue ($0 alert)
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = `Prod CLI Canary failed (${{ matrix.os }})`;
+            const body = [
+              `Daily zero-credit prod canary failed on **${{ matrix.os }}**.`,
+              `- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}`,
+              `- Immediate user workaround: \`ARCMIRA_USE_NODE=1 arcmira ...\``,
+            ].join("\n");
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              labels: "canary-failure",
+            });
+            const existing = issues.find((i) => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body, labels: ["canary-failure"] });
+            }
+      - name: Optional Slack webhook notification
+        if: failure()
+        env:
+          SLACK_CANARY_WEBHOOK_URL: ${{ secrets.SLACK_CANARY_WEBHOOK_URL }}
+        run: |
+          if [ -n "${SLACK_CANARY_WEBHOOK_URL:-}" ]; then
+            curl -fsS -X POST -H 'content-type: application/json' \
+              --data "{\"text\":\"arcmira prod CLI canary FAILED on ${{ matrix.os }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+              "$SLACK_CANARY_WEBHOOK_URL"
+          fi

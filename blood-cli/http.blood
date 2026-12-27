@@ -1,0 +1,252 @@
+namespace arcmira
+
+extern service Curl {
+    fn perform(url: [u8], method: [u8], body: [u8], auth: [u8], extra_headers: [u8]) -> i64 = "blood_curl_perform"
+    fn status(handle: i64) -> i64 = "blood_curl_status"
+    fn body_len(handle: i64) -> i64 = "blood_curl_body_len"
+    fn copy_body(handle: i64, mut out: [u8]) -> i64 = "blood_curl_copy_body"
+    fn req_id_len(handle: i64) -> i64 = "blood_curl_req_id_len"
+    fn copy_req_id(handle: i64, mut out: [u8]) -> i64 = "blood_curl_copy_req_id"
+    fn last_error(mut out: [u8]) -> i64 = "blood_curl_last_error"
+    fn free_handle(handle: i64) -> i64 = "blood_curl_free"
+}
+
+@derive(Copy, Eq)
+priv enum HttpMethod {
+    Get
+    Post
+    Put
+    Patch
+    Delete
+}
+
+priv struct HttpClient {
+    base_url: str
+    api_key: str
+}
+
+priv struct HttpRequest {
+    base_url: str
+    path: str
+    method: HttpMethod
+    body: str
+    api_key: str
+    extra_headers: str
+}
+
+priv struct HttpResponse {
+    status: u64
+    body: str
+    request_id: str
+    transport_error: str
+}
+
+priv fn method_str(m: HttpMethod) -> str {
+    match m {
+        .Get => "GET"
+        .Post => "POST"
+        .Put => "PUT"
+        .Patch => "PATCH"
+        .Delete => "DELETE"
+    }
+}
+
+priv fn parse_http_method(s: str) -> Option<HttpMethod> {
+    if s == "GET" || s == "get" { .Some(.Get) }
+    else if s == "POST" || s == "post" { .Some(.Post) }
+    else if s == "PUT" || s == "put" { .Some(.Put) }
+    else if s == "PATCH" || s == "patch" { .Some(.Patch) }
+    else if s == "DELETE" || s == "delete" { .Some(.Delete) }
+    else { .None }
+}
+
+priv fn is_unreserved_uri_byte(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126
+}
+
+priv fn upper_hex_char(nibble: u8) -> u8 {
+    if nibble < 10 { 48 + nibble } else { 55 + nibble }
+}
+
+priv fn encode_query_into(value: str, mut out: std.bytes.Bytes) {
+    let bytes: [u8] = value;
+    let total = bytes.len();
+    loop (i: u64 = 0) {
+        if i >= total { break }
+        let b = bytes[i];
+        if is_unreserved_uri_byte(b) {
+            out.push_byte(b)
+        } else if b == 32 {
+            out.push_str("%20")
+        } else {
+            out.push_byte(37);
+            out.push_byte(upper_hex_char(b >> 4));
+            out.push_byte(upper_hex_char(b & 15))
+        }
+        continue(i + 1)
+    }
+}
+
+priv fn encode_query(value: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(value.len() + 16);
+    encode_query_into(value, mut out);
+    out.into_str_lossy()
+}
+
+priv fn make_url(base: str, path: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(base.len() + path.len() + 2);
+    if base.ends_with("/") && path.starts_with("/") {
+        let b: [u8] = base;
+        out.push_bytes(b[0..b.len() - 1]);
+        out.push_str(path)
+    } else if !base.ends_with("/") && !path.starts_with("/") {
+        out.push_str(base);
+        out.push_byte(47);
+        out.push_str(path)
+    } else {
+        out.push_str(base);
+        out.push_str(path)
+    }
+    out.into_str_lossy()
+}
+
+priv fn read_last_curl_error() -> str needs { Curl } {
+    let buf = Vec.filled<u8>(256, 0);
+    let n = Curl.last_error(mut buf.items.slice_mut(0, 256));
+    if n <= 0 { return "request failed" }
+    let len = n.to_u64();
+    std.text.from_utf8_slice(buf.view_of()[0..len]) catch { std.Malformed { .. } => "request failed" }
+}
+
+@inline(never)
+priv fn http_send(req: HttpRequest) -> HttpResponse needs { Curl } fails { std.Malformed } {
+    let full_url = make_url(req.base_url, req.path);
+    let method_text = method_str(req.method);
+    let url_b: [u8] = full_url;
+    let method_b: [u8] = method_text;
+    let body_b: [u8] = req.body;
+    let auth_b: [u8] = req.api_key;
+    let extra_b: [u8] = req.extra_headers;
+
+    let handle = Curl.perform(url_b, method_b, body_b, auth_b, extra_b);
+    if handle < 0 {
+        let detail = read_last_curl_error();
+        return HttpResponse {
+            status: 0,
+            body: "",
+            request_id: "",
+            transport_error: detail
+        }
+    }
+    defer {
+        let _ = Curl.free_handle(handle);
+    }
+
+    let status_raw = Curl.status(handle);
+    let status = if status_raw > 0 { status_raw.to_u64() } else { 0 };
+    let body_len_raw = Curl.body_len(handle);
+    let body_text = if body_len_raw > 0 {
+        let blen = body_len_raw.to_u64();
+        let buf = Vec.filled<u8>(blen, 0);
+        let copied = Curl.copy_body(handle, mut buf.items.slice_mut(0, blen));
+        let clen = if copied > 0 { copied.to_u64() } else { 0 };
+        if clen == blen {
+            std.bytes.Bytes.from_vec(move buf).into_str()?
+        } else {
+            std.text.from_utf8_slice(buf.view_of()[0..clen])?
+        }
+    } else {
+        ""
+    };
+    let req_id_len_raw = Curl.req_id_len(handle);
+    let req_id = if req_id_len_raw > 0 {
+        let rlen = req_id_len_raw.to_u64();
+        let rbuf = Vec.filled<u8>(rlen, 0);
+        let rcopied = Curl.copy_req_id(handle, mut rbuf.items.slice_mut(0, rlen));
+        let rclen = if rcopied > 0 { rcopied.to_u64() } else { 0 };
+        if rclen == rlen {
+            std.bytes.Bytes.from_vec(move rbuf).into_str()?
+        } else {
+            std.text.from_utf8_slice(rbuf.view_of()[0..rclen])?
+        }
+    } else {
+        ""
+    };
+
+    HttpResponse {
+        status: status,
+        body: body_text,
+        request_id: req_id,
+        transport_error: ""
+    }
+}
+
+@inline(never)
+priv fn http_get(client: HttpClient, path: str) -> HttpResponse needs { Curl } fails { std.Malformed } {
+    http_send(HttpRequest {
+        base_url: client.base_url.clone(),
+        path: path.clone(),
+        method: .Get,
+        body: "",
+        api_key: client.api_key.clone(),
+        extra_headers: ""
+    })?
+}
+
+@inline(never)
+priv fn http_mutate(client: HttpClient, method: HttpMethod, path: str, body: str, extra_headers: str) -> HttpResponse needs { Curl } fails { std.Malformed } {
+    http_send(HttpRequest {
+        base_url: client.base_url.clone(),
+        path: path.clone(),
+        method: method,
+        body: body.clone(),
+        api_key: client.api_key.clone(),
+        extra_headers: extra_headers.clone()
+    })?
+}
+
+priv fn config_path() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME");
+    if xdg is .Some(v) && !v.is_empty() {
+        return "${v}/arcmira/config.json"
+    }
+    let home = std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "";
+    if home.is_empty() { return ".config/arcmira/config.json" }
+    "${home}/.config/arcmira/config.json"
+}
+
+priv fn read_saved_key() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let path = config_path();
+    let content = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    };
+    let b: [u8] = content;
+    let doc = std.json.Value.parse_bytes(b) catch { std.json.Bad { .. } => return .None };
+    let field = doc.get_view("api_key");
+    if field is .Some(v) {
+        if v.as_str_view() is .Some(s) && !s.is_empty() {
+            return .Some(s.to_owned())
+        }
+    }
+    .None
+}
+
+@overflow(wrap)
+priv fn gen_idempotency_key() -> str needs { std.sys.Clock } {
+    let t1 = std.sys.Clock.now();
+    let t2 = std.sys.Clock.now() ^ (t1 * 6364136223846793005 + 1442695040888963407);
+    let hi = t1 | 16384;
+    let lo = (t2 & 4611686018427387903) | 9223372036854775808;
+    let out = std.bytes.Bytes.with_capacity(36);
+    out.push_hex((hi >> 32) & 4294967295, 8, .Lower);
+    out.push_byte(45);
+    out.push_hex((hi >> 16) & 65535, 4, .Lower);
+    out.push_byte(45);
+    out.push_hex(16384 | (hi & 4095), 4, .Lower);
+    out.push_byte(45);
+    out.push_hex((lo >> 48) & 65535, 4, .Lower);
+    out.push_byte(45);
+    out.push_hex(lo & 281474976710655, 12, .Lower);
+    out.into_str_lossy()
+}

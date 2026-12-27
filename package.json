@@ -29,9 +29,12 @@
     "pi-package"
   ],
   "bin": {
-    "arcmira": "./dist/cli/main.js"
+    "arcmira": "./dist/cli/main.js",
+    "arcmira-native": "./bin/arcmira"
   },
   "files": [
+    "bin",
+    "bin/native",
     "dist",
     "skills",
     "reference.md",

@@ -3,6 +3,11 @@ run-name: Publish SDK from ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_native:
+        description: "Build and bundle native Blood binaries inside the arcmira npm package"
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
@@ -12,7 +17,73 @@ permissions:
   id-token: write
 
 jobs:
+  # Switch-ready native multi-arch build & full 5-gate verification.
+  # Default-off until ready to ship native binaries inside the single `arcmira` package:
+  # flip repo variable ENABLE_NATIVE_PUBLISH=true (or pass publish_native=true on dispatch).
+  build-native:
+    if: ${{ vars.ENABLE_NATIVE_PUBLISH == 'true' || inputs.publish_native == true }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-15
+            cpu_env: ""
+          - platform: linux-x64
+            os: ubuntu-24.04
+            cpu_env: ""
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            cpu_env: generic
+    runs-on: ${{ matrix.os }}
+    env:
+      BLOOD_VERSION: "0.0.23"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install native build toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libcurl4-openssl-dev
+          echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+      - name: Configure Clang (macOS)
+        if: runner.os == 'macOS'
+        run: echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+      - name: Configure portable target CPU (if set)
+        if: matrix.cpu_env != ''
+        run: echo "BLOOD_CPU=${{ matrix.cpu_env }}" >> "$GITHUB_ENV"
+      - name: Cache Blood toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blood-0.0.23
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
+      - name: Install pinned Blood toolchain
+        env:
+          BLOOD_INSTALL_DIR: ${{ runner.temp }}/blood-0.0.23
+        run: |
+          bash scripts/install-blood-ci.sh
+          echo "$BLOOD_INSTALL_DIR" >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Check version sync
+        run: node scripts/sync-blood-version.mjs --check
+      - name: Run full 5-gate Blood anti-cheat verification
+        run: node blood-cli/verify-blood.mjs
+      - name: Upload verified native binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcmira-blood-${{ matrix.platform }}
+          path: blood-cli/target/arcmira-blood
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
+    needs: [build-native]
+    if: ${{ always() && (needs.build-native.result == 'success' || needs.build-native.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -30,6 +101,30 @@ jobs:
       # to whatever the runner image carries, which rejects the generated tsconfig.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      # Download verified native binaries and bundle them into bin/native/<platform>/arcmira-blood
+      # inside the single `arcmira` npm package (zero extra npm packages or OIDC publishers).
+      - name: Download native Blood binary artifacts
+        if: ${{ needs.build-native.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: arcmira-blood-*
+          path: ${{ runner.temp }}/native-artifacts
+
+      - name: Bundle verified native binaries into bin/native/
+        if: ${{ needs.build-native.result == 'success' }}
+        run: |
+          set -euo pipefail
+          rm -rf bin/native
+          mkdir -p bin/native
+          for plat in darwin-arm64 linux-x64 linux-arm64; do
+            src="${{ runner.temp }}/native-artifacts/arcmira-blood-${plat}/arcmira-blood"
+            test -s "$src" || { echo "Missing native artifact: $src" >&2; exit 1; }
+            install -D -m 0755 "$src" "bin/native/${plat}/arcmira-blood"
+          done
+          (cd bin/native && sha256sum darwin-arm64/arcmira-blood linux-x64/arcmira-blood linux-arm64/arcmira-blood > SHA256SUMS.txt)
+          cat bin/native/SHA256SUMS.txt
+          ls -lh bin/native/*/arcmira-blood
 
       # setup-node writes an empty _authToken when NODE_AUTH_TOKEN is unset,
       # which blocks the OIDC exchange trusted publishing needs.

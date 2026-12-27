@@ -1,0 +1,233 @@
+namespace arcmira.clip
+
+@derive(Copy, Eq)
+pub struct ByteRange {
+    pub start: u64
+    pub end: u64
+}
+
+priv fn is_video_id_char(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_lower_hex(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+}
+
+pub fn is_video_id_bytes(bytes: [u8], start: u64, end: u64) -> bool {
+    if end < start || end - start != 11 || end > bytes.len() { return false }
+    loop (i: u64 = start) {
+        if i >= end { break }
+        if !is_video_id_char(bytes[i]) { return false }
+        continue(i + 1)
+    }
+    true
+}
+
+pub fn is_video_id(s: str) -> bool {
+    let b: [u8] = s;
+    is_video_id_bytes(b, 0, b.len())
+}
+
+pub fn is_leading_hyphen_video_id(s: str) -> bool {
+    let b: [u8] = s;
+    b.len() == 11 && b[0] == 45 && is_video_id_bytes(b, 0, 11)
+}
+
+pub fn is_entity_id(s: str) -> bool {
+    let b: [u8] = s;
+    if b.len() < 5 { return false }
+    if b[0] != 101 || b[1] != 110 || b[2] != 116 || b[3] != 95 { return false }
+    loop (i: u64 = 4) {
+        if i >= b.len() { break }
+        if !is_digit(b[i]) { return false }
+        continue(i + 1)
+    }
+    true
+}
+
+pub fn is_channel_id(s: str) -> bool {
+    let b: [u8] = s;
+    if b.len() != 24 { return false }
+    if b[0] != 85 || b[1] != 67 { return false }
+    loop (i: u64 = 2) {
+        if i >= 24 { break }
+        if !is_video_id_char(b[i]) { return false }
+        continue(i + 1)
+    }
+    true
+}
+
+pub fn is_tracker_id(s: str) -> bool {
+    let b: [u8] = s;
+    if b.len() < 5 { return false }
+    if b[0] != 116 || b[1] != 114 || b[2] != 107 || b[3] != 95 { return false }
+    loop (i: u64 = 4) {
+        if i >= b.len() { break }
+        if b[i] <= 32 { return false }
+        continue(i + 1)
+    }
+    true
+}
+
+pub fn is_mcp_call_id(s: str) -> bool {
+    let b: [u8] = s;
+    if b.len() != 37 { return false }
+    if b[0] != 109 || b[1] != 99 || b[2] != 112 || b[3] != 99 || b[4] != 95 { return false }
+    loop (i: u64 = 5) {
+        if i >= 37 { break }
+        if !is_lower_hex(b[i]) { return false }
+        continue(i + 1)
+    }
+    true
+}
+
+priv fn parse_2_digits(b: [u8], at: u64) -> u64 {
+    (b[at] - 48).to_u64() * 10 + (b[at + 1] - 48).to_u64()
+}
+
+priv fn parse_4_digits(b: [u8], at: u64) -> u64 {
+    (b[at] - 48).to_u64() * 1000 + (b[at + 1] - 48).to_u64() * 100 + (b[at + 2] - 48).to_u64() * 10 + (b[at + 3] - 48).to_u64()
+}
+
+pub fn is_iso_date(s: str) -> bool {
+    let b: [u8] = s;
+    if b.len() < 10 { return false }
+    if !is_digit(b[0]) || !is_digit(b[1]) || !is_digit(b[2]) || !is_digit(b[3]) || b[4] != 45 || !is_digit(b[5]) || !is_digit(b[6]) || b[7] != 45 || !is_digit(b[8]) || !is_digit(b[9]) {
+        return false
+    }
+    let year = parse_4_digits(b, 0);
+    let month = parse_2_digits(b, 5);
+    let day = parse_2_digits(b, 8);
+    if month < 1 || month > 12 || day < 1 { return false }
+    let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day: u64 = if month == 2 { if leap { 29 } else { 28 } } else if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 };
+    if day > max_day { return false }
+    if b.len() == 10 { return true }
+    if b[10] != 84 { return false }
+    let has_tz = b[b.len() - 1] == 90 || (b.len() >= 17 && (b[b.len() - 6] == 43 || b[b.len() - 6] == 45)) || (b.len() >= 16 && (b[b.len() - 5] == 43 || b[b.len() - 5] == 45));
+    has_tz
+}
+
+priv fn starts_scheme(b: [u8]) -> u64 {
+    if b.len() >= 8 && b[0] == 104 && b[1] == 116 && b[2] == 116 && b[3] == 112 && b[4] == 115 && b[5] == 58 && b[6] == 47 && b[7] == 47 {
+        return 8
+    }
+    if b.len() >= 7 && b[0] == 104 && b[1] == 116 && b[2] == 116 && b[3] == 112 && b[4] == 58 && b[5] == 47 && b[6] == 47 {
+        return 7
+    }
+    0
+}
+
+// Zero-allocation scanner matching cli/main.ts videoIdOf(input):
+// accepts bare 11-char YouTube IDs or http(s) URLs carrying ?v=<ID> or ending path segment /<ID>.
+pub fn extract_video_id_range(b: [u8]) -> Option<ByteRange> {
+    if is_video_id_bytes(b, 0, b.len()) {
+        return .Some(ByteRange { start: 0, end: 11 })
+    }
+    let after_scheme = starts_scheme(b);
+    if after_scheme == 0 { return .None }
+
+    // Find end of authority (first '/', '?', or '#')
+    let path_start = b.len();
+    loop (i: u64 = after_scheme) {
+        if i >= b.len() { break }
+        let c = b[i];
+        if c == 47 || c == 63 || c == 35 {
+            path_start = i;
+            break
+        }
+        continue(i + 1)
+    }
+    // Must have non-empty host
+    if path_start <= after_scheme { return .None }
+
+    // Strip fragment (#...)
+    let limit = b.len();
+    loop (i: u64 = path_start) {
+        if i >= b.len() { break }
+        if b[i] == 35 {
+            limit = i;
+            break
+        }
+        continue(i + 1)
+    }
+
+    // Find query start ('?')
+    let query_start = limit;
+    loop (i: u64 = path_start) {
+        if i >= limit { break }
+        if b[i] == 63 {
+            query_start = i;
+            break
+        }
+        continue(i + 1)
+    }
+
+    // 1. Check query parameter `v=<11-char-id>`
+    if query_start < limit {
+        loop (p: u64 = query_start + 1) {
+            if p >= limit { break }
+            let amp = limit;
+            loop (q: u64 = p) {
+                if q >= limit { break }
+                if b[q] == 38 {
+                    amp = q;
+                    break
+                }
+                continue(q + 1)
+            }
+            if amp >= p + 2 && b[p] == 118 && b[p + 1] == 61 {
+                let val_start = p + 2;
+                if is_video_id_bytes(b, val_start, amp) {
+                    return .Some(ByteRange { start: val_start, end: amp })
+                }
+            }
+            if amp >= limit { break }
+            continue(amp + 1)
+        }
+    }
+
+    // 2. Fall back to last non-empty path segment
+    let seg_end = query_start;
+    loop (e: u64 = seg_end) {
+        if e <= path_start {
+            seg_end = path_start;
+            break
+        }
+        if b[e - 1] != 47 {
+            seg_end = e;
+            break
+        }
+        continue(e - 1)
+    }
+    if seg_end <= path_start { return .None }
+    let seg_start = path_start;
+    loop (s: u64 = seg_end) {
+        if s <= path_start {
+            seg_start = path_start;
+            break
+        }
+        if b[s - 1] == 47 {
+            seg_start = s;
+            break
+        }
+        continue(s - 1)
+    }
+    if is_video_id_bytes(b, seg_start, seg_end) {
+        return .Some(ByteRange { start: seg_start, end: seg_end })
+    }
+    .None
+}
+
+pub fn extract_video_id(input: str) -> Option<str> {
+    let b: [u8] = input;
+    let found = extract_video_id_range(b);
+    let .Some(r) = found else { return .None };
+    let v: view str = input[r.start..r.end];
+    .Some(v.to_owned())
+}
