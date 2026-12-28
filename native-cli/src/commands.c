@@ -217,6 +217,114 @@ static int run_status(cli *c) {
     return get(c, channel ? FMT("v1/channels/%/coverage", c->words[0]) : SV("v1/me"), print_status, nullptr);
 }
 
+static COLD_NOINLINE sv mask_key(sv key) {
+    if (js_length(key) < 16) return SV("****");
+    size_t i = 0, p = 0;
+    while (i < key.n && ((key.p[i] >= 'a' && key.p[i] <= 'z') || (key.p[i] >= 'A' && key.p[i] <= 'Z'))) i++;
+    if (i > 0 && i < key.n && key.p[i] == '_') {
+        size_t j = ++i;
+        while (j < key.n && ((key.p[j] >= 'a' && key.p[j] <= 'z') || (key.p[j] >= 'A' && key.p[j] <= 'Z'))) j++;
+        if (j > i && j < key.n && key.p[j] == '_') p = j + 1;
+    }
+    sv tail = key.n >= 4 ? sv_from(key, key.n - 4) : key;
+    return FMT("%...%", sv_head(key, p), tail);
+}
+
+static int run_auth_token(cli *c) {
+    bool reveal = cli_last(c, "reveal") != nullptr;
+    sv shown = reveal ? c->key : mask_key(c->key);
+    if (c->json) {
+        json *doc = json_new(J_OBJ);
+        json_set_c(doc, "key", json_str(shown));
+        json_set_c(doc, "source", json_str(c->key_source));
+        put_json_pretty(&c->out, doc);
+        put_c(&c->out, '\n');
+    } else if (reveal) {
+        TPL(&c->out, "%\n", shown);
+    } else {
+        TPL(&c->out, "%  from %\n", shown, c->key_source);
+    }
+    return 0;
+}
+
+static const struct {
+    const char *task;
+    const char *steps[3];
+} WORKED_EXAMPLES[] = {
+    {"Has a show mentioned a company? Resolve both names, check the rows, then filter by the ids.",
+     {"arcmira resolve Ramp                      # ent_14  organization  Ramp",
+      "arcmira resolve TBPN --type channel        # UC-DRzaGnL_vtBUpCFH5M0tg",
+      "arcmira mentions --entity ent_14 --channel UC-DRzaGnL_vtBUpCFH5M0tg --after 2026-09-01"}},
+    {"Who talks about a topic, on which shows, and when.",
+     {"arcmira search \"agent payments\" --after 2026-09-01 --limit 5",
+      "arcmira search \"stablecoins\" --channel UC-DRzaGnL_vtBUpCFH5M0tg --json | jq -r '.chunks[].watch_url'",
+      nullptr}},
+    {"Who sponsors a show, and who recommends a product for free.",
+     {"arcmira sponsors UC-DRzaGnL_vtBUpCFH5M0tg --status active",
+      "arcmira recommendations ent_14 --kind organic --limit 20", nullptr}},
+    {"Is a company getting more airtime than a rival.",
+     {"arcmira resolve Brex                      # ent_258320  organization  brex",
+      "arcmira momentum ent_14 ent_258320", nullptr}},
+    {"Get alerts when a name comes up, before or after it is indexed.",
+     {"arcmira monitors create \"Fintech\" --frequency daily",
+      "arcmira follow Ramp --type org --monitor <monitor-id>", "arcmira monitors add <monitor-id> ent_258320"}},
+    {"Read one video.",
+     {"arcmira transcript https://www.youtube.com/watch?v=CusJwCsDHHM --start 0 --end 300",
+      "arcmira transcript CusJwCsDHHM --json | jq -r '.lines[].text'", nullptr}},
+    {"Check coverage before you cite a channel.",
+     {"arcmira status UC-DRzaGnL_vtBUpCFH5M0tg", "arcmira episodes UC-DRzaGnL_vtBUpCFH5M0tg --limit 5", nullptr}},
+    {"Any endpoint the commands do not cover.",
+     {"arcmira schema monitors", "arcmira api GET /v1/monitors/<monitor-id>/alerts -F limit=50", nullptr}},
+};
+
+static int run_examples(cli *c) {
+    size_t count = sizeof WORKED_EXAMPLES / sizeof WORKED_EXAMPLES[0];
+    if (c->json) {
+        json *doc = json_new(J_OBJ), *list = json_new(J_ARR);
+        for (size_t i = 0; i < count; i++) {
+            json *item = json_new(J_OBJ), *steps = json_new(J_ARR);
+            json_set_c(item, "task", json_str_c(WORKED_EXAMPLES[i].task));
+            for (size_t j = 0; j < 3 && WORKED_EXAMPLES[i].steps[j]; j++)
+                json_push(steps, json_str_c(WORKED_EXAMPLES[i].steps[j]));
+            json_set_c(item, "steps", steps);
+            json_push(list, item);
+        }
+        json_set_c(doc, "examples", list);
+        put_json_pretty(&c->out, doc);
+        put_c(&c->out, '\n');
+        return 0;
+    }
+    for (size_t i = 0; i < count; i++) {
+        TPL(&c->out, "# %\n", sv_c(WORKED_EXAMPLES[i].task));
+        for (size_t j = 0; j < 3 && WORKED_EXAMPLES[i].steps[j]; j++)
+            TPL(&c->out, "%\n", sv_c(WORKED_EXAMPLES[i].steps[j]));
+        put_c(&c->out, '\n');
+    }
+    PUT(&c->err, "Docs: https://arcmira.com/docs   Each command: arcmira <command> --help\n");
+    return 0;
+}
+
+static int run_docs(cli *c) {
+    if (c->word_count) {
+        sv msg = SV("arcmira docs is not in the native build; run it with ARCMIRA_USE_NODE=1");
+        if (c->json) {
+            PUT(&c->err, "{\"error\":{\"type\":\"usage_error\",\"code\":\"not_in_native_build\",\"message\":");
+            put_json_string(&c->err, msg);
+            PUT(&c->err, "}}\n");
+        } else {
+            TPL(&c->err, "%\n", msg);
+        }
+        return 2;
+    }
+    if (c->json) {
+        PUT(&c->out, "{\n  \"url\": \"https://arcmira.com/docs\"\n}\n");
+    } else {
+        PUT(&c->out, "https://arcmira.com/docs\nEvery page is also served as markdown: append .md to its address. "
+                     "Search: arcmira docs <query>\n");
+    }
+    return 0;
+}
+
 static int run_whoami(cli *c) { return get(c, SV("v1/me"), print_whoami, nullptr); }
 static int run_monitors_list(cli *c) { return get(c, SV("v1/monitors"), print_monitors, nullptr); }
 static int run_trackers_list(cli *c) { return get(c, SV("v1/trackers"), print_trackers, nullptr); }
@@ -732,6 +840,9 @@ const command COMMANDS[] = {
      .key = KEY_LATE, .also = "409"},
     {"integrations slack", nullptr, nullptr, run_slack, .takes = TAKES_NONE},
     {"whoami", nullptr, nullptr, run_whoami, .takes = TAKES_NONE},
+    {"auth token", nullptr, OPTIONS({.name = "reveal", .flags = OPT_BOOL}), run_auth_token, .takes = TAKES_NONE},
+    {"examples", nullptr, nullptr, run_examples, .takes = TAKES_NONE, .key = KEY_UNUSED},
+    {"docs", nullptr, nullptr, run_docs, .takes = TAKES_ANY, .key = KEY_UNUSED},
     {"feedback", "<notes> [--category missing|wrong_entity|bad_data|slow|confusing|other] [--source-url URL] "
                  "[--request-id ID] [--mcp-call-id ID]",
      OPTIONS({.name = "category", .letter = 'c', .one_of = "wrong_entity, bad_data, missing, slow, confusing, other"},

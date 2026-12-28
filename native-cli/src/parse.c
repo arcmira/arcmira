@@ -54,8 +54,19 @@ static int utf8_step(const unsigned char *p, size_t n) {
 }
 
 sv utf8_clean(sv s) {
-    if (sv_starts(s, "\xef\xbb\xbf")) s = sv_from(s, 3);
     const unsigned char *p = (const unsigned char *)s.p;
+#ifndef __OPTIMIZE_SIZE__
+    unsigned char max_b = 0;
+    for (size_t k = 0; k < s.n; k++) {
+        unsigned char c = p[k];
+        if (c > max_b) max_b = c;
+    }
+    if (max_b < 0x80) return s;
+#endif
+    if (sv_starts(s, "\xef\xbb\xbf")) {
+        s = sv_from(s, 3);
+        p = (const unsigned char *)s.p;
+    }
     buf out = {};
     size_t kept = 0, i = 0;
     while (i < s.n) {

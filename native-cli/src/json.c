@@ -8,12 +8,50 @@ enum { MAX_DEPTH = 1000 };
 
 typedef struct {
     const char *p, *end;
+#ifndef __OPTIMIZE_SIZE__
+    json *pool;
+    size_t pool_left;
+#endif
 } reader;
+
+#ifdef __OPTIMIZE_SIZE__
+static inline json *alloc_json(reader *r) {
+    (void)r;
+    return NEW(json);
+}
 
 static COLD_NOINLINE void skip_space(reader *r) {
     if (r->p >= r->end || (unsigned char)*r->p > ' ') return;
     while (r->p < r->end && (*r->p == ' ' || *r->p == '\n' || *r->p == '\r' || *r->p == '\t')) r->p++;
 }
+#else
+static NOINLINE json *refill_json(reader *r) {
+    enum { JSON_SLAB = 64 };
+    json *slab = arena_zero(JSON_SLAB * sizeof(json));
+    r->pool = slab + 1;
+    r->pool_left = JSON_SLAB - 1;
+    return slab;
+}
+
+static inline json *alloc_json(reader *r) {
+    if (r->pool_left) {
+        r->pool_left--;
+        return r->pool++;
+    }
+    return refill_json(r);
+}
+
+static NOINLINE const char *skip_ws_slow(const char *p, const char *end) {
+    while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++;
+    return p;
+}
+
+static inline const char *skip_ws(const char *p, const char *end) {
+    return p < end && (unsigned char)*p <= ' ' ? skip_ws_slow(p, end) : p;
+}
+
+static inline void skip_space(reader *r) { r->p = skip_ws(r->p, r->end); }
+#endif
 
 // The first byte that is a quote, a backslash or a control character.
 static const char *plain_end(const char *p, const char *end) {
@@ -66,7 +104,7 @@ static bool read_escape(reader *r, buf *b) {
     case 'u': {
         unsigned code, low;
         if (!read_hex4(r, &code)) return false;
-        reader ahead = {r->p + 2, r->end};
+        reader ahead = {.p = r->p + 2, .end = r->end};
         if (code >> 10 == 0x36 && r->end - r->p >= 6 && r->p[0] == '\\' && r->p[1] == 'u' && read_hex4(&ahead, &low) &&
             low >> 10 == 0x37) {
             code = 0x10000 + ((code & 0x3ff) << 10) + (low & 0x3ff);
@@ -81,14 +119,7 @@ static bool read_escape(reader *r, buf *b) {
     return true;
 }
 
-static COLD_NOINLINE bool read_string(reader *r, sv *out, bool *plain) { // r->p is past the opening quote
-    const char *start = r->p;
-    r->p = plain_end(r->p, r->end);
-    *plain = r->p < r->end && *r->p == '"';
-    if (*plain) {
-        *out = (sv){start, (size_t)(r->p++ - start)};
-        return true;
-    }
+static NOINLINE bool read_string_escaped(reader *r, const char *start, sv *out) {
     buf b = {};
     for (;;) {
         put(&b, (sv){start, (size_t)(r->p - start)});
@@ -102,37 +133,69 @@ static COLD_NOINLINE bool read_string(reader *r, sv *out, bool *plain) { // r->p
     return true;
 }
 
-static bool read_number(reader *r, sv *out) {
+#ifndef __OPTIMIZE_SIZE__
+static NOINLINE const char *read_str_escaped(const char *p, const char *end, const char *start, sv *out) {
+    reader tmp = {.p = p, .end = end};
+    return read_string_escaped(&tmp, start, out) ? tmp.p : nullptr;
+}
+#endif
+
+static NOINLINE bool read_string(reader *r, sv *out, bool *plain) { // r->p is past the opening quote
     const char *start = r->p;
-    if (*r->p == '-') r->p++;
-    const char *whole = r->p;
-    while (r->p < r->end && is_digit(*r->p)) r->p++;
-    ptrdiff_t whole_digits = r->p - whole;
-    if (!whole_digits || (whole_digits > 1 && *whole == '0')) return false;
+    const char *end = plain_end(start, r->end);
+    if (end < r->end && *end == '"') {
+        r->p = end + 1;
+        *plain = true;
+        *out = (sv){start, (size_t)(end - start)};
+        return true;
+    }
+    r->p = end;
+    *plain = false;
+    return read_string_escaped(r, start, out);
+}
+
+static NOINLINE sv canonicalize_number(sv raw) {
+    return num_sv(num_parse(raw));
+}
+
+HOT_INLINE const char *read_num_fast(const char *p, const char *end, sv *out) {
+    const char *start = p;
+    if (*p == '-') p++;
+    const char *whole = p;
+    while (p < end && is_digit(*p)) p++;
+    ptrdiff_t whole_digits = p - whole;
+    if (!whole_digits || (whole_digits > 1 && *whole == '0')) return nullptr;
     bool zero_whole = *whole == '0';
     ptrdiff_t fraction_digits = 0, leading_zeros = 0;
-    if (r->p < r->end && *r->p == '.') {
-        const char *fraction = ++r->p;
-        while (r->p < r->end && is_digit(*r->p)) r->p++;
-        fraction_digits = r->p - fraction;
-        if (!fraction_digits) return false;
+    if (p < end && *p == '.') {
+        const char *fraction = ++p;
+        while (p < end && is_digit(*p)) p++;
+        fraction_digits = p - fraction;
+        if (!fraction_digits) return nullptr;
         while (leading_zeros < fraction_digits && fraction[leading_zeros] == '0') leading_zeros++;
     }
     // Up to 15 significant digits with no exponent and no spare zero is already how JavaScript
     // spells the number, because such a decimal survives the trip through a double.
     bool canonical = whole_digits + fraction_digits <= 15;
-    if (fraction_digits) canonical = canonical && r->p[-1] != '0' && !(zero_whole && leading_zeros > 5);
+    if (fraction_digits) canonical = canonical && p[-1] != '0' && !(zero_whole && leading_zeros > 5);
     else canonical = canonical && !(zero_whole && *start == '-');
-    if (r->p < r->end && (*r->p == 'e' || *r->p == 'E')) {
+    if (p < end && (*p == 'e' || *p == 'E')) {
         canonical = false;
-        r->p++;
-        if (r->p < r->end && (*r->p == '-' || *r->p == '+')) r->p++;
-        const char *digits = r->p;
-        while (r->p < r->end && is_digit(*r->p)) r->p++;
-        if (r->p == digits) return false;
+        p++;
+        if (p < end && (*p == '-' || *p == '+')) p++;
+        const char *digits = p;
+        while (p < end && is_digit(*p)) p++;
+        if (p == digits) return nullptr;
     }
-    *out = (sv){start, (size_t)(r->p - start)};
-    if (!canonical) *out = num_sv(num_parse(*out));
+    *out = (sv){start, (size_t)(p - start)};
+    if (!canonical) *out = canonicalize_number(*out);
+    return p;
+}
+
+static bool read_number(reader *r, sv *out) {
+    const char *next = read_num_fast(r->p, r->end, out);
+    if (!next) return false;
+    r->p = next;
     return true;
 }
 
@@ -166,7 +229,7 @@ static json **last_link(json *v) {
     return tail;
 }
 
-static COLD_NOINLINE json *find_member(const json *object, sv key) {
+static NOINLINE json *find_member(const json *object, sv key) {
     for (json *m = object->child; m; m = m->next)
         if (sv_eq(m->key, key)) return m;
     return nullptr;
@@ -180,17 +243,35 @@ static void take_value(json *into, const json *from) {
     into->val_plain = from->val_plain;
 }
 
+#ifdef __OPTIMIZE_SIZE__
+static COLD_NOINLINE bool read_literal(reader *r, json *v, json_type type, const char *word) {
+    size_t n = strlen(word);
+    v->type = type;
+    if ((size_t)(r->end - r->p) < n || memcmp(r->p, word, n) != 0) return false;
+    r->p += n;
+    return true;
+}
+
 static bool read_value(reader *r, json *v, int depth);
+#else
+static inline bool read_lit_n(reader *r, json *v, json_type type, const char *word, size_t n) {
+    v->type = type;
+    if ((size_t)(r->end - r->p) < n || memcmp(r->p, word, n) != 0) return false;
+    r->p += n;
+    return true;
+}
+#endif
 
 static bool read_members(reader *r, json *v, int depth) {
     bool object = v->type == J_OBJ;
     char close = object ? '}' : ']';
     json **tail = &v->child;
     uint64_t seen = 0; // a filter on key hashes, so that few keys need the duplicate search
+#ifdef __OPTIMIZE_SIZE__
     skip_space(r);
     if (r->p < r->end && *r->p == close) return r->p++, true;
     for (;;) {
-        json *item = NEW(json);
+        json *item = alloc_json(r);
         if (object) {
             skip_space(r);
             if (r->p == r->end || *r->p++ != '"' || !read_string(r, &item->key, &item->key_plain)) return false;
@@ -199,7 +280,6 @@ static bool read_members(reader *r, json *v, int depth) {
         }
         if (!read_value(r, item, depth + 1)) return false;
         if (object) {
-#ifdef __OPTIMIZE_SIZE__
             uint64_t hash = item->key.n;
             for (size_t i = 0; i < item->key.n; i++) hash = hash * 31 + (unsigned char)item->key.p[i];
             uint64_t bit = 1ull << (hash * 0x9e3779b97f4a7c15u >> 58);
@@ -211,7 +291,82 @@ static bool read_members(reader *r, json *v, int depth) {
                 link_member(v, item, tail);
                 while (*tail) tail = &(*tail)->next;
             }
+        } else {
+            *tail = item;
+            tail = &item->next;
+            v->len++;
+        }
+        skip_space(r);
+        if (r->p == r->end) return false;
+        char c = *r->p++;
+        if (c == close) return true;
+        if (c != ',') return false;
+    }
 #else
+    const char *p = r->p, *end = r->end;
+    p = skip_ws(p, end);
+    if (p < end && *p == close) {
+        r->p = p + 1;
+        return true;
+    }
+    if (depth >= MAX_DEPTH) return false;
+    for (;;) {
+        json *item = alloc_json(r);
+        if (object) {
+            p = skip_ws(p, end);
+            if (p == end || *p++ != '"') return false;
+            const char *q = plain_end(p, end);
+            if (q < end && *q == '"') {
+                item->key = (sv){p, (size_t)(q - p)};
+                item->key_plain = true;
+                p = q + 1;
+            } else {
+                item->key_plain = false;
+                p = read_str_escaped(q, end, p, &item->key);
+                if (!p) return false;
+            }
+            p = skip_ws(p, end);
+            if (p == end || *p++ != ':') return false;
+        }
+        p = skip_ws(p, end);
+        if (p == end) return false;
+        char vc = *p;
+        if (vc == '{' || vc == '[') {
+            item->type = vc == '{' ? J_OBJ : J_ARR;
+            r->p = p + 1;
+            if (!read_members(r, item, depth + 1)) return false;
+            p = r->p;
+        } else if (vc == '"') {
+            p++;
+            item->type = J_STR;
+            const char *q = plain_end(p, end);
+            if (q < end && *q == '"') {
+                item->val = (sv){p, (size_t)(q - p)};
+                item->val_plain = true;
+                p = q + 1;
+            } else {
+                item->val_plain = false;
+                p = read_str_escaped(q, end, p, &item->val);
+                if (!p) return false;
+            }
+        } else if (vc == 't') {
+            if ((size_t)(end - p) < 4 || memcmp(p, "true", 4) != 0) return false;
+            item->type = J_TRUE;
+            p += 4;
+        } else if (vc == 'f') {
+            if ((size_t)(end - p) < 5 || memcmp(p, "false", 5) != 0) return false;
+            item->type = J_FALSE;
+            p += 5;
+        } else if (vc == 'n') {
+            if ((size_t)(end - p) < 4 || memcmp(p, "null", 4) != 0) return false;
+            item->type = J_NULL;
+            p += 4;
+        } else {
+            item->type = J_NUM;
+            p = read_num_fast(p, end, &item->val);
+            if (!p) return false;
+        }
+        if (object) {
             uint64_t h = item->key.n;
             if (h >= 4) {
                 uint32_t a, b;
@@ -234,26 +389,21 @@ static bool read_members(reader *r, json *v, int depth) {
                 tail = &item->next;
                 v->len++;
             }
-#endif
         } else {
             *tail = item;
             tail = &item->next;
             v->len++;
         }
-        skip_space(r);
-        if (r->p == r->end) return false;
-        char c = *r->p++;
-        if (c == close) return true;
+        p = skip_ws(p, end);
+        if (p == end) return false;
+        char c = *p++;
+        if (c == close) {
+            r->p = p;
+            return true;
+        }
         if (c != ',') return false;
     }
-}
-
-static COLD_NOINLINE bool read_literal(reader *r, json *v, json_type type, const char *word) {
-    size_t n = strlen(word);
-    v->type = type;
-    if ((size_t)(r->end - r->p) < n || memcmp(r->p, word, n) != 0) return false;
-    r->p += n;
-    return true;
+#endif
 }
 
 static bool read_value(reader *r, json *v, int depth) {
@@ -268,16 +418,22 @@ static bool read_value(reader *r, json *v, int depth) {
     case '[':
         v->type = *r->p++ == '{' ? J_OBJ : J_ARR;
         return read_members(r, v, depth);
+#ifdef __OPTIMIZE_SIZE__
     case 't': return read_literal(r, v, J_TRUE, "true");
     case 'f': return read_literal(r, v, J_FALSE, "false");
     case 'n': return read_literal(r, v, J_NULL, "null");
+#else
+    case 't': return read_lit_n(r, v, J_TRUE, "true", 4);
+    case 'f': return read_lit_n(r, v, J_FALSE, "false", 5);
+    case 'n': return read_lit_n(r, v, J_NULL, "null", 4);
+#endif
     default: v->type = J_NUM; return read_number(r, &v->val);
     }
 }
 
 json *json_parse(sv text) {
-    reader r = {text.p, text.p + text.n};
-    json *v = NEW(json);
+    reader r = {.p = text.p, .end = text.p + text.n};
+    json *v = alloc_json(&r);
     if (!read_value(&r, v, 0)) return nullptr;
     skip_space(&r);
     return r.p == r.end ? v : nullptr;
@@ -493,16 +649,21 @@ static inline void put_text_fast(buf *b, sv s, bool plain) {
     b->n += s.n + 2;
 }
 
+static NOINLINE void put_break_slow(buf *b, size_t indent) {
+    buf_need(b, indent + 4);
+    b->p[b->n] = '\n';
+    memset(b->p + b->n + 1, ' ', indent);
+    b->n += indent + 1;
+}
+
 static inline void put_break_fast(buf *b, size_t indent) {
     static const char NL_SPACES[66] = "\n                                                                ";
-    ensure_room(b, indent + 4);
-    if (indent <= 64) {
+    if (indent <= 64 && b->cap - b->n >= indent + 4) {
         memcpy(b->p + b->n, NL_SPACES, indent + 1);
-    } else {
-        b->p[b->n] = '\n';
-        memset(b->p + b->n + 1, ' ', indent);
+        b->n += indent + 1;
+        return;
     }
-    b->n += indent + 1;
+    put_break_slow(b, indent);
 }
 
 static void write_json(buf *b, const json *v, size_t step, size_t indent) {
