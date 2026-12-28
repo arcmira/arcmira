@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+Accelerated the native C23 CLI JSON/number/UTF-8 kernels and expanded native fast-path coverage across `darwin-arm64`, `linux-x64`, and `linux-arm64`.
+
+- Optimized `native-cli/src/{json.c,num.c,parse.c}`: 64-node JSON arena slabs and register-resident parser state (`-20%` to `-25%` JSON parse), streamlined `shortest_fast`/`num_format` double serialization (`-22%` on 44.1 kHz non-terminating `sidx` ratios), and an auto-vectorized ASCII fast path in `utf8_clean` (`4.1x`–`5.5x` faster response validation).
+- Expanded the C23 fast path in `bin/arcmira` and `native-cli/src/commands.c` to serve `examples`, `auth token [--reveal]`, `auth status`, no-arg `docs`, `keys`, `help` / `help <group>`, reserved flags, and advanced `api` flags (`--paginate`, `-F`/`--field`, `--verbose`, `--body`) natively without Node startup (`4.1x`–`6.4x` faster end-to-end execution, verified across 84 differential CLI parity cases).
+
 ## 0.7.0
 
 Promoted the native C23 CLI to the default `arcmira` fast-path across `darwin-arm64`, `linux-x64`, and `linux-arm64`.
