@@ -79,7 +79,22 @@ test("bin/arcmira defaults to native fast-path, matches Node byte-for-byte, and 
     const fastCases = [
       ["--version"],
       ["--help"],
+      ["help"],
+      ["help", "monitors"],
+      ["examples"],
+      ["examples", "--json"],
+      ["docs"],
+      ["docs", "--json"],
+      ["keys"],
+      ["keys", "--json"],
+      ["auth"],
+      ["auth", "token"],
+      ["auth", "token", "--reveal"],
+      ["auth", "token", "--json"],
+      ["auth", "status", "--base-url", fake.baseUrl],
+      ["search", "payments", "--dry-run"],
       ["search", "payments", "--base-url", fake.baseUrl, "--json"],
+      ["api", "GET", "/v1/mentions", "-F", "entity_id=ent_14", "--paginate", "--base-url", fake.baseUrl, "--json"],
       ["transcript", "pendingVid1", "--quality", "arcmira", "--base-url", fake.baseUrl, "--json"],
       ["transcript", "brokeVid001", "--quality", "arcmira", "--base-url", fake.baseUrl],
     ];
@@ -93,6 +108,16 @@ test("bin/arcmira defaults to native fast-path, matches Node byte-for-byte, and 
     const lastUa = fake.requests.at(-1).headers["user-agent"] ?? "";
     assert.match(lastUa, /^arcmira-cli\/\d+\.\d+\.\d+ \(native\)$/);
 
+    // Verify fast-pathed api --paginate and auth status actually hit the native binary (not Node)
+    for (const args of [
+      ["auth", "status", "--base-url", fake.baseUrl, "--json"],
+      ["api", "GET", "/v1/mentions", "-F", "entity_id=ent_14", "--paginate", "--base-url", fake.baseUrl, "--json"],
+    ]) {
+      const nat = await run(shim, args, { ARCMIRA_NATIVE_BIN: nativeBin });
+      assert.equal(nat.status, 0, nat.stderr);
+      assert.match(fake.requests.at(-1).headers["user-agent"] ?? "", /\(native\)$/);
+    }
+
     // 2. Symlink named `arcmira-native` continues to work cleanly
     const aliasPath = join(tmp, "arcmira-native");
     symlinkSync(shim, aliasPath);
@@ -105,7 +130,9 @@ test("bin/arcmira defaults to native fast-path, matches Node byte-for-byte, and 
     // 3. Node-only commands & subcommand --help cleanly delegate to Node by default
     for (const args of [
       ["search", "--help"],
-      ["examples"],
+      ["help", "search"],
+      ["help", "monitors", "create"],
+      ["setup", "--dry-run", "--offline", "--json"],
       ["schema", "webhooks", "--json"],
       ["clip", "open", "dQw4w9WgXcQ", "--start", "10", "--end", "20", "--no-open", "--json"],
     ]) {

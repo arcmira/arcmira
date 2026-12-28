@@ -14,8 +14,10 @@ typedef struct {
 #define NOINLINE __attribute__((noinline))
 #ifdef __OPTIMIZE_SIZE__
 #define COLD_NOINLINE __attribute__((noinline))
+#define HOT_INLINE static NOINLINE
 #else
 #define COLD_NOINLINE
+#define HOT_INLINE static inline __attribute__((always_inline))
 #endif
 
 #ifdef __OPTIMIZE_SIZE__

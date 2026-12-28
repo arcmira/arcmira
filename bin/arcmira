@@ -57,9 +57,10 @@ if [ "$USE_NATIVE" != "1" ]; then
   run_node "$@"
 fi
 
-# 4. Route Node-only commands, subcommand --help, and advanced api flags to Node.
+# 4. Route Node-only commands and subcommand --help to Node.
 FIRST_CMD=""
 SECOND_CMD=""
+THIRD_CMD=""
 HAS_HELP=0
 PREV_TAKES_VAL=0
 for arg in "$@"; do
@@ -75,9 +76,6 @@ for arg in "$@"; do
     --help|-h)
       HAS_HELP=1
       ;;
-    --paginate|-F|--field|--verbose|--dry-run|--force|--yes|-y|--profile=*|--jq=*|--body|--body=@*|--body=-)
-      run_node "$@"
-      ;;
     -*)
       ;;
     *)
@@ -85,6 +83,8 @@ for arg in "$@"; do
         FIRST_CMD="$arg"
       elif [ -z "$SECOND_CMD" ]; then
         SECOND_CMD="$arg"
+      elif [ -z "$THIRD_CMD" ]; then
+        THIRD_CMD="$arg"
       fi
       ;;
   esac
@@ -95,10 +95,35 @@ if [ -n "$FIRST_CMD" ] && [ "$HAS_HELP" = "1" ]; then
   run_node "$@"
 fi
 
-# Commands intentionally kept in Node/TS (interactive setup/skills, auth, OpenAPI schema, docs MCP, FFmpeg clip).
+# Commands intentionally kept in Node/TS (interactive setup/skills, login/logout, OpenAPI schema, docs search, FFmpeg clip, per-command help).
 case "$FIRST_CMD" in
-  setup|skills|login|logout|auth|schema|docs|examples|help|keys)
+  setup|skills|login|logout|schema)
     run_node "$@"
+    ;;
+  auth)
+    case "$SECOND_CMD" in
+      login|logout)
+        run_node "$@"
+        ;;
+    esac
+    ;;
+  docs)
+    if [ -n "$SECOND_CMD" ]; then
+      run_node "$@"
+    fi
+    ;;
+  help)
+    if [ -n "$THIRD_CMD" ]; then
+      run_node "$@"
+    elif [ -n "$SECOND_CMD" ]; then
+      case "$SECOND_CMD" in
+        auth|transcripts|trackers|monitors|integrations)
+          ;;
+        *)
+          run_node "$@"
+          ;;
+      esac
+    fi
     ;;
   clip)
     if [ "$SECOND_CMD" != "sidx" ]; then

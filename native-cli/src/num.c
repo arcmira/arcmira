@@ -101,6 +101,15 @@ typedef struct {
     int n, point;
 } digits;
 
+#ifndef __OPTIMIZE_SIZE__
+HOT_INLINE char *fmt_u32_4d(char *dst, uint32_t v) {
+    uint32_t hi = v / 100u, lo = v - hi * 100u;
+    memcpy(dst, DIGITS2 + hi * 2u, 2);
+    memcpy(dst + 2, DIGITS2 + lo * 2u, 2);
+    return dst + 4;
+}
+#endif
+
 static void digits_from(digits *out, uint64_t q, int point) {
     if (q % 10ull == 0) {
         q /= 10ull;
@@ -109,7 +118,37 @@ static void digits_from(digits *out, uint64_t q, int point) {
         if (q % 100ull == 0) q /= 100ull;
         if (q % 10ull == 0) q /= 10ull;
     }
+#ifdef __OPTIMIZE_SIZE__
     char *end = fmt_u64(out->d, q);
+#else
+    char *end;
+    if (q >= 1'000'000'000'000ull) {
+        uint32_t hi = (uint32_t)(q / 100'000'000ull);
+        uint32_t lo = (uint32_t)(q - (uint64_t)hi * 100'000'000ull);
+        uint32_t top = hi / 10000u, mid = hi - top * 10000u;
+        char *p = out->d;
+        if (top < 1000u) {
+            if (top < 10u) *p++ = (char)('0' + top);
+            else if (top < 100u) { memcpy(p, DIGITS2 + top * 2u, 2); p += 2; }
+            else {
+                uint32_t h = top / 100u, l = top - h * 100u;
+                *p++ = (char)('0' + h);
+                memcpy(p, DIGITS2 + l * 2u, 2);
+                p += 2;
+            }
+        } else if (top < 10000u) {
+            p = fmt_u32_4d(p, top);
+        } else {
+            uint32_t t = top / 10000u;
+            *p++ = (char)('0' + t);
+            p = fmt_u32_4d(p, top - t * 10000u);
+        }
+        uint32_t lo1 = lo / 10000u;
+        end = fmt_u32_4d(fmt_u32_4d(fmt_u32_4d(p, mid), lo1), lo - lo1 * 10000u);
+    } else {
+        end = fmt_u64(out->d, q);
+    }
+#endif
     out->n = (int)(end - out->d);
     out->point = point;
 }
@@ -138,13 +177,13 @@ static bool shortest_fast(parts x, digits *out) {
     int shift = -(x.e + scale);
     if (shift < 0 || shift > 62) return false;
     u128 exact = (u128)x.m * POW5[scale]; // value * 10^scale * 2^shift
-    uint64_t q = shift ? ((uint64_t)exact >> shift) | ((uint64_t)(exact >> 64) << (64 - shift)) : (uint64_t)exact;
+    uint64_t q = ((uint64_t)exact >> shift) | (((uint64_t)(exact >> 64) << 1) << (~(unsigned)shift & 63u));
     const uint64_t LIMIT17 = 100'000'000'000'000'000ull;
     if (q >= LIMIT17) { // point_guess was one too low
         point++;
         if (--scale < 0 || ++shift > 62) return false;
         exact = (u128)x.m * POW5[scale];
-        q = ((uint64_t)exact >> shift) | ((uint64_t)(exact >> 64) << (64 - shift));
+        q = ((uint64_t)exact >> shift) | (((uint64_t)(exact >> 64) << 1) << (~(unsigned)shift & 63u));
     }
     if (q < 10'000'000'000'000'000ull || q >= LIMIT17) return false;
     // Since 10^16 <= q < 10^17 and 2^52 < x.m < 2^53: 0.555 < 0.5*ulp/unit < 11.11.
@@ -156,32 +195,39 @@ static bool shortest_fast(parts x, digits *out) {
     // 15 significant digits: only reachable when q % 100 is within 12 of a multiple of 100.
     uint64_t q15 = q / 100ull;
     uint64_t r100 = q - q15 * 100ull;
+    uint64_t out_q;
     if (r100 <= 11 || r100 >= 88) {
         u128 err = r100 <= 11 ? (u128)r100 * unit + r17 : (u128)(100 - r100) * unit - r17;
         u128 e2 = err + err;
         if (e2 < ulp || (e2 == ulp && even)) {
             q15 += r100 >= 88;
-            digits_from(out, q15, point + (q15 == 1'000'000'000'000'000ull));
-            return true;
+            out_q = q15;
+            point += (q15 == 1'000'000'000'000'000ull);
+            goto emit;
         }
     }
 
-    // 16 significant digits (nearest-to-even).
-    uint64_t q16 = q / 10ull;
-    uint64_t r10 = q - q16 * 10ull;
+    // 16 significant digits (nearest-to-even), reusing r100 = q % 100 to avoid a second 64-bit divide.
+    uint32_t d16 = ((uint32_t)r100 * 205u) >> 11;
+    uint64_t r10 = r100 - d16 * 10u;
+    uint64_t q16 = q15 * 10ull + d16;
     bool up16 = r10 > 5 || (r10 == 5 && (r17 || (q16 & 1)));
     u128 err16 = up16 ? (u128)(10 - r10) * unit - r17 : (u128)r10 * unit + r17;
     u128 e2 = err16 + err16;
     if (e2 < ulp || (e2 == ulp && even)) {
         q16 += up16;
-        digits_from(out, q16, point + (q16 == 10'000'000'000'000'000ull));
-        return true;
+        out_q = q16;
+        point += (q16 == 10'000'000'000'000'000ull);
+        goto emit;
     }
 
     // 17 significant digits: err <= 0.5*unit < 0.555*unit < 0.5*ulp is always within ULP.
     uint64_t half_u = unit >> 1;
     if (shift && (r17 > half_u || (r17 == half_u && (q & 1)))) q++;
-    digits_from(out, q, point + (q == LIMIT17));
+    out_q = q;
+    point += (q == LIMIT17);
+emit:
+    digits_from(out, out_q, point);
     return true;
 }
 
@@ -270,8 +316,9 @@ size_t num_format(char out[static NUM_MAX], double v) {
     int biased = (int)(abs_bits >> 52);
     uint64_t frac = abs_bits & (HIDDEN_BIT - 1);
     parts x = {.m = biased ? frac | HIDDEN_BIT : frac, .e = (biased ? biased : 1) - 1075, .neg = false};
-    digits d;
+    digits d = {};
     if (!shortest_fast(x, &d)) shortest_exact(x, &d);
+#ifdef __OPTIMIZE_SIZE__
     if (d.point > 21 || d.point <= -6) {
         *p++ = d.d[0];
         if (d.n > 1) {
@@ -309,6 +356,39 @@ size_t num_format(char out[static NUM_MAX], double v) {
         memcpy(p, d.d + d.point, rest);
         p += rest;
     }
+#else
+    if (d.point > 0 && d.point < d.n) {
+        // Common decimal case (1 <= d.point < d.n <= 17): fixed 16-byte copy avoids dynamic memcpy calls.
+        memcpy(p + 1, d.d, 16);
+        p[17] = d.d[16];
+        for (int i = 0; i < d.point; i++) p[i] = d.d[i];
+        p[d.point] = '.';
+        p += d.n + 1;
+    } else if (d.point > 21 || d.point <= -6) {
+        *p++ = d.d[0];
+        if (d.n > 1) {
+            *p++ = '.';
+            memcpy(p, d.d + 1, 16);
+            p += d.n - 1;
+        }
+        int exp = d.point - 1;
+        *p++ = 'e';
+        *p++ = exp < 0 ? '-' : '+';
+        p = fmt_u64(p, (uint64_t)(exp < 0 ? -exp : exp));
+    } else if (d.point <= 0) {
+        *p++ = '0';
+        *p++ = '.';
+        for (int i = d.point; i < 0; i++) *p++ = '0';
+        memcpy(p, d.d, 16);
+        p[16] = d.d[16];
+        p += d.n;
+    } else {
+        memcpy(p, d.d, 16);
+        p[16] = d.d[16];
+        for (int i = d.n; i < d.point; i++) p[i] = '0';
+        p += d.point;
+    }
+#endif
     return (size_t)(p - out);
 }
 
