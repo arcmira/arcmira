@@ -103,6 +103,10 @@ export function parseSidx(data: Uint8Array): SidxReference[] {
 
         const refSize = ref & 0x7fffffff;
         if ((ref & 0x80000000) === 0) {
+            if (refSize === 0) throw new Error("sidx segment is empty");
+            if (offset <= MAX_SAFE && offset + BigInt(refSize) - 1n > MAX_SAFE) {
+                throw new Error("sidx segment end exceeds safe integer range");
+            }
             result.push({
                 offset: toSafeNumber(offset, "offset"),
                 size: refSize,

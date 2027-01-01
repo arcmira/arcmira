@@ -38,9 +38,9 @@ export class LruByteCache<T> {
     }
 
     set(key: string, value: T, size: number, ttlMs = this.ttl): void {
-        if (size > this.cap) return;
         this.pruneExpired();
         this.delete(key);
+        if (!Number.isFinite(size) || size < 0 || size > this.cap || !Number.isFinite(ttlMs) || ttlMs <= 0) return;
         const expires = Date.now() + ttlMs;
         this.entries.set(key, { key, value, size, expires });
         this.bytes += size;
@@ -147,6 +147,6 @@ export class ClipStore {
 }
 
 export const windowKey = (videoId: string, start: number, end: number, quality: Quality, mode: ClipMode = "window", exact = false): string =>
-    `${videoId}:${start.toFixed(1)}:${end.toFixed(1)}:${quality}${mode === "window" && !exact ? "" : `:${mode}:${exact ? "exact" : "copy"}`}`;
+    `${videoId}:${start}:${end}:${quality}${mode === "window" && !exact ? "" : `:${mode}:${exact ? "exact" : "copy"}`}`;
 
 export const segmentKey = (videoId: string, itag: string, offset: number): string => `${videoId}:${itag}:${offset}`;

@@ -60,7 +60,7 @@ export type ParsedRange =
 export function parseByteRange(header: string | undefined, total: number): ParsedRange {
     if (!header) return { kind: "none" };
     const trimmed = header.trim();
-    if (!trimmed.startsWith("bytes=") || trimmed.includes(",")) return { kind: "unsatisfiable" };
+    if (!/^bytes=/i.test(trimmed) || trimmed.includes(",")) return { kind: "unsatisfiable" };
     const spec = trimmed.slice(6).trim();
     const dash = spec.indexOf("-");
     if (dash < 0) return { kind: "unsatisfiable" };
