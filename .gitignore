@@ -9,3 +9,5 @@ bin/native
 fern/openapi.sdk.json
 
 __pycache__/
+
+.tear-failures/
