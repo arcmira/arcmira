@@ -9,7 +9,7 @@ if (process.argv.length === 3 && (process.argv[2] === "--version" || process.arg
  * The commands mirror the tools of the Arcmira MCP server (https://github.com/arcmira/mcp).
  */
 import { parseArgs } from "node:util";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Arcmira, ArcmiraClient } from "arcmira";
@@ -221,9 +221,17 @@ function savedKey(): string | undefined {
 }
 
 function saveKey(key: string): void {
-    mkdirSync(join(configPath(), ".."), { recursive: true, mode: 0o700 });
-    writeFileSync(configPath(), JSON.stringify({ api_key: key }, null, 2) + "\n", { mode: 0o600 });
-    chmodSync(configPath(), 0o600);
+    const target = configPath();
+    mkdirSync(join(target, ".."), { recursive: true, mode: 0o700 });
+    const tmp = `${target}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
+    try {
+        writeFileSync(tmp, JSON.stringify({ api_key: key }, null, 2) + "\n", { mode: 0o600 });
+        chmodSync(tmp, 0o600);
+        renameSync(tmp, target);
+    } catch (error) {
+        try { unlinkSync(tmp); } catch {}
+        throw error;
+    }
 }
 
 const withSlash = (baseUrl: string) => (baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
