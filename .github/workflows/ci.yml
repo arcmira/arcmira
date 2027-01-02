@@ -2,7 +2,13 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -37,6 +43,7 @@ jobs:
       - name: Run Tear deterministic simulations (--twice) and property tests
         env:
           TEAR_NO_NAMESPACES: "1"
+          TMPDIR: /dev/shm
         run: npm run test:tear
 
   # Linux x64 fast parity, TLS, and sanitizer verification for the C23 native CLI.

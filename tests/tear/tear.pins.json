@@ -1,0 +1,30 @@
+{
+  "minPins": 5,
+  "pins": [
+    {
+      "name": "redirect-auth",
+      "test": "network",
+      "token": "tpbt1_VFBCVAEDOXzfkTRZYa0DAA0VAAAAAAAAAQAAAAAAAAEAAAAAP9FIoQ"
+    },
+    {
+      "name": "sidx-empty-before-overflow",
+      "test": "clip",
+      "token": "tpbt1_VFBCVAEDfm-GeODiGm4BAAcNAAAAAGToqzw"
+    },
+    {
+      "name": "corrupt-notice",
+      "test": "storage",
+      "token": "tpbt1_VFBCVAEDx32qYJzE-7wBAAUIAAAAAFmJsrE"
+    },
+    {
+      "name": "partial-write",
+      "test": "storage",
+      "token": "tpbt1_VFBCVAEDF5wjsGWDy3sCAAAIAAAAAAAFBwAAAACgrGwk"
+    },
+    {
+      "name": "exact-clip-cache",
+      "test": "clip",
+      "token": "tpbt1_VFBCVAEDF5wjsGWDy3sCAAsNAAAAAAAADAAAAABWgPKp"
+    }
+  ]
+}

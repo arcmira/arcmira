@@ -54,7 +54,7 @@
     "generate": "bash scripts/generate.sh",
     "test:types": "tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext --moduleResolution nodenext tests/transcription-types.ts",
     "test:generation": "python3 -m unittest discover -s tests -p test_generation.py",
-    "test:tear": "npm run build && tear test tests/tear/clip.system.ts tests/tear/network.system.ts tests/tear/storage.system.ts --twice && node --test tests/tear/properties.test.mjs"
+    "test:tear": "npm run build && tear test tests/tear/*.system.ts --seed 42 --runs 40 --twice && node tests/tear/replay.mjs && node --test tests/tear/properties.test.mjs"
   },
   "devDependencies": {
     "@anomaly/tear": "0.4.0",
