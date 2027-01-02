@@ -118,7 +118,9 @@ static COLD_NOINLINE bool next_segment(walker *w, segment *out, const char **err
         w->offset += ref & 0x7fffffff;
         w->ticks += duration;
         if (ref >> 31) continue;
+        if (!ref) return *error = "sidx segment is empty", false;
         if (offset > MAX_SAFE) return *error = "sidx offset exceeds safe integer range", false;
+        if (offset + ref - 1 > MAX_SAFE) return *error = "sidx segment end exceeds safe integer range", false;
         *out = (segment){.offset = (uint64_t)offset, .size = ref & 0x7fffffff, .duration = duration, .ticks = ticks,
                          .sap = sap >> 31};
         return true;
@@ -303,7 +305,7 @@ static NOINLINE void sidx_refs_leaf(sidx_leaf_state *st, const unsigned char *at
         uint32_t dq = dur / ts;
         uint32_t dr = dur - dq * ts;
         uint32_t dk = dr / den;
-        if (dk * den != dr) break;
+        if (!ref || dk * den != dr) break;
         uint32_t dur_frac = dk * num;
         uint32_t sz = ref & 0x7fffffffu;
         if (!(ref >> 31)) {
@@ -405,6 +407,7 @@ const char *sidx_put_refs(buf *out, sv data) {
             uint32_t dq = dur / ts;
             uint32_t dr = dur - dq * ts;
             uint32_t dk = dr / den;
+            if (!ref) return "sidx segment is empty";
             bool dur_exact = (dk * den == dr);
             uint32_t dur_frac = dur_exact ? dk * num : 0u;
             if (!(ref >> 31)) {
@@ -510,9 +513,9 @@ const char *sidx_put_window(buf *out, sv data, double start, double end) {
     if (first > 0 && !all[first].sap) first--;
     size_t last = first;
     while (last + 1 < n && end_of(&all[last], w.timescale) < end) last++;
-    double byte_end = (double)all[last].offset + (double)all[last].size - 1;
+    uint64_t byte_end = all[last].offset + (uint64_t)all[last].size - 1;
     TPL(out, "{\"actualStart\":%,\"actualEnd\":%,\"byteStart\":%,\"byteEnd\":%,\"refs\":[", num_sv(all[first].time),
-        num_sv(end_of(&all[last], w.timescale)), num_text(all[first].offset), num_sv(byte_end));
+        num_sv(end_of(&all[last], w.timescale)), num_text(all[first].offset), num_text(byte_end));
     for (size_t i = first; i <= last; i++) {
         if (i > first) put_c(out, ',');
         put_segment(out, &all[i], w.timescale);

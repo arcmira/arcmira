@@ -123,7 +123,7 @@ export function sha256Hex(content: string): string {
     return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-function parseNotices(raw: unknown): ManifestNotice[] {
+export function parseNotices(raw: unknown): ManifestNotice[] {
     if (!Array.isArray(raw)) return [];
     const out: ManifestNotice[] = [];
     for (const item of raw) {

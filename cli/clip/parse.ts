@@ -50,14 +50,12 @@ export function parseTimestamp(value: string): number {
         if (!pattern.test(parts[i])) throw new ClipError(`invalid timestamp: ${value}`, 400, "invalid_timestamp");
     }
     const nums = parts.map(Number);
-    if (parts.length === 2) {
-        const [m, s] = nums;
-        if (s >= 60) throw new ClipError(`invalid timestamp: ${value}`, 400, "invalid_timestamp");
-        return m * 60 + s;
+    const [h, m, s] = parts.length === 2 ? [0, ...nums] : nums;
+    const seconds = h * 3600 + m * 60 + s;
+    if ((parts.length === 3 && m >= 60) || s >= 60 || !Number.isFinite(seconds)) {
+        throw new ClipError(`invalid timestamp: ${value}`, 400, "invalid_timestamp");
     }
-    const [h, m, s] = nums;
-    if (m >= 60 || s >= 60) throw new ClipError(`invalid timestamp: ${value}`, 400, "invalid_timestamp");
-    return h * 3600 + m * 60 + s;
+    return seconds;
 }
 
 export function parseQuality(value: string | undefined, fallback: Quality = "1080p"): Quality {
@@ -73,10 +71,10 @@ export function normalizeWindow(start: number, end: number, maxDuration?: number
     const roundedStart = Math.round(start * 10) / 10;
     const roundedEnd = Math.round(end * 10) / 10;
     const duration = Math.round((roundedEnd - roundedStart) * 10) / 10;
-    if (duration <= 0) {
+    if (!Number.isFinite(duration) || duration <= 0) {
         throw new ClipError("clip window must have positive duration", 400, "invalid_window");
     }
-    if (maxDuration !== undefined && end - start > maxDuration) {
+    if (maxDuration !== undefined && (end - start > maxDuration || duration > maxDuration)) {
         throw new ClipError(`clip window exceeds maximum duration of ${maxDuration}s`, 400, "window_too_long");
     }
     return { start: roundedStart, end: roundedEnd, duration };

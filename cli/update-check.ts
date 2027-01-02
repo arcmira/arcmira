@@ -4,7 +4,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ManifestNotice } from "./skills-sync";
+import { parseNotices, type ManifestNotice } from "./skills-sync";
 
 export const REGISTRY_URL = "https://registry.npmjs.org/arcmira/latest";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -47,22 +47,46 @@ function readCache(path: string): Cache | undefined {
     }
 }
 
+const pendingChecks = new Map<string, Promise<string | undefined>>();
+
 /** The latest published version, from the cache when it is under a day old, else from the registry. */
 export async function latestVersion(configDir: string, now = Date.now(), fetcher: typeof fetch = fetch, timeoutMs = 1500): Promise<string | undefined> {
     const path = join(configDir, "update-check.json");
     const cached = existsSync(path) ? readCache(path) : undefined;
     if (cached && now >= cached.checked_at && now - cached.checked_at < DAY_MS) return cached.latest || undefined;
+    const pending = pendingChecks.get(path);
+    if (pending) return pending;
+    const check = refreshVersion(path, now, fetcher, timeoutMs, cached);
+    pendingChecks.set(path, check);
+    try {
+        return await check;
+    } finally {
+        pendingChecks.delete(path);
+    }
+}
+
+async function refreshVersion(path: string, now: number, fetcher: typeof fetch, timeoutMs: number, cached?: Cache): Promise<string | undefined> {
     let latest: string | undefined;
     try {
         const res = await fetcher(REGISTRY_URL, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json" } });
         const version = res.ok ? ((await res.json()) as { version?: unknown }).version : undefined;
-        if (typeof version === "string") latest = version;
+        if (typeof version === "string" && version) latest = version;
     } catch {}
+    // A different invocation may have refreshed the file during the request.
+    // Ignore an unchanged future timestamp after a clock rollback, and do not let a failing peer's
+    // stale carryover discard a fresh version we just fetched.
+    const current = readCache(path);
+    const peerUpdated = current && current.checked_at >= now && (current.checked_at !== cached?.checked_at || current.latest !== cached.latest);
+    if (peerUpdated) {
+        const peerHasFreshVersion = Boolean(current.latest) && current.latest !== (cached?.latest ?? "");
+        if (!latest || peerHasFreshVersion) return current.latest || undefined;
+    }
+    const checkedAt = peerUpdated ? Math.max(now, current.checked_at) : now;
     // A failed read is cached too, so an offline machine waits once a day, not on every command.
     try {
-        writeAtomic(path, JSON.stringify({ checked_at: now, latest: latest ?? cached?.latest ?? "" }) + "\n");
+        writeAtomic(path, JSON.stringify({ checked_at: checkedAt, latest: latest ?? cached?.latest ?? "" }) + "\n");
     } catch {}
-    return latest ?? cached?.latest;
+    return (latest ?? cached?.latest) || undefined;
 }
 
 /** The one-line notice, or undefined when this CLI is current or the check is off (ARCMIRA_NO_UPDATE_CHECK, CI). */
@@ -79,7 +103,7 @@ function readNoticeCache(path: string): NoticeCache | undefined {
         if (!value || !Array.isArray(value.notices) || !Array.isArray(value.seen)) return undefined;
         return {
             rev: typeof value.rev === "string" ? value.rev : undefined,
-            notices: value.notices as ManifestNotice[],
+            notices: parseNotices(value.notices),
             seen: value.seen.filter((s): s is string => typeof s === "string"),
             updated_at: typeof value.updated_at === "number" ? value.updated_at : 0,
         };

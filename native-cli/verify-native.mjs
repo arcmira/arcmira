@@ -14,6 +14,7 @@
  * Usage:
  *   node native-cli/verify-native.mjs [--fast]
  */
+import { buildSyntheticIso } from "../tests/fixtures/iso.mjs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
@@ -398,6 +399,30 @@ const malformedSidxHexes = [
 
 const sidxEmptyHex = "00000020736964780000000000000001000003e8000000000000000000000000";
 const sidxCases = [
+  ...[0, 16].map(size => {
+    const { buf } = buildSyntheticIso({ version: 1, refs: [{ size, duration: 1000 }] });
+    if (size) buf.writeBigUInt64BE(BigInt(Number.MAX_SAFE_INTEGER - buf.length), buf.length - 24);
+    const args = ["--hex", buf.toString("hex")];
+    return { name: size ? "sidx-end-overflow" : "sidx-zero-size", oracleArgs: args, cliArgs: ["clip", "sidx", ...args] };
+  }),
+  (() => {
+    const { buf } = buildSyntheticIso({ version: 1, refs: [{ size: 0, duration: 1000 }] });
+    buf.writeBigUInt64BE(BigInt(Number.MAX_SAFE_INTEGER) + 100n, buf.length - 24);
+    const args = ["--hex", buf.toString("hex")];
+    return { name: "sidx-zero-size-past-max", oracleArgs: args, cliArgs: ["clip", "sidx", ...args] };
+  })(),
+  (() => {
+    const { buf } = buildSyntheticIso({ version: 0, timescale: 1000, refs: [{ size: 100, duration: 500, sap: true }, { size: 50, duration: 500, sap: false }] });
+    buf.writeUInt32BE(0x80000000, buf.length - 24);
+    const args = ["--hex", buf.toString("hex")];
+    return { name: "sidx-subref-zero-then-media", oracleArgs: args, cliArgs: ["clip", "sidx", ...args] };
+  })(),
+  (() => {
+    const { buf } = buildSyntheticIso({ version: 1, timescale: 1000, refs: [{ size: 16, duration: 1000, sap: true }] });
+    buf.writeBigUInt64BE(BigInt(Number.MAX_SAFE_INTEGER) - BigInt(buf.length) - 15n, buf.length - 24);
+    const args = ["--hex", buf.toString("hex")];
+    return { name: "sidx-exact-max-safe-end", oracleArgs: args, cliArgs: ["clip", "sidx", ...args] };
+  })(),
   { name: "sidx-4096-full", oracleArgs: ["--file", sidxFixture], cliArgs: ["clip", "sidx", "--file", sidxFixture] },
   { name: "sidx-4096-bounds", oracleArgs: ["--file", sidxFixture, "--bounds"], cliArgs: ["clip", "sidx", "--file", sidxFixture, "--bounds"] },
   { name: "sidx-4096-window", oracleArgs: ["--file", sidxFixture, "--start", "100", "--end", "145"], cliArgs: ["clip", "sidx", "--file", sidxFixture, "--start", "100", "--end", "145"] },

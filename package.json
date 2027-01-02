@@ -53,9 +53,11 @@
     "sync-skill": "node scripts/sync-skill.mjs",
     "generate": "bash scripts/generate.sh",
     "test:types": "tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext --moduleResolution nodenext tests/transcription-types.ts",
-    "test:generation": "python3 -m unittest discover -s tests -p test_generation.py"
+    "test:generation": "python3 -m unittest discover -s tests -p test_generation.py",
+    "test:tear": "npm run build && tear test tests/tear/*.system.ts --seed 42 --runs 40 --twice && node tests/tear/replay.mjs && node --test tests/tear/properties.test.mjs"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.4.0",
     "@types/node": "20.19.43",
     "typescript": "5.9.3"
   },

@@ -45,7 +45,7 @@ function machine() {
 
 async function arcmira(args, env) {
     try {
-        const { stdout, stderr } = await run(process.execPath, [bin, ...args], { env });
+        const { stdout, stderr } = await run(process.execPath, [bin, ...args], { env: { TMPDIR: tmpdir(), ...env } });
         return { code: 0, stdout, stderr };
     } catch (error) {
         return { code: error.code, stdout: error.stdout, stderr: error.stderr };

@@ -57,7 +57,10 @@ function isIpv4Unavailable(err: unknown): boolean {
 }
 
 function isRetryableError(err: unknown): boolean {
-    if (err instanceof ClipError) return err.statusCode >= 500 || err.statusCode === 429;
+    if (err instanceof ClipError) {
+        if (err.code === "bad_protocol" || err.code === "bad_redirect" || err.code === "unexpected_length") return false;
+        return err.statusCode >= 500 || err.statusCode === 429;
+    }
     const code = (err as { code?: string })?.code;
     if (code === "ABORT_ERR" || (err as Error)?.name === "AbortError") return false;
     return true;
@@ -67,7 +70,7 @@ function stripSensitiveHeaders(headers: Record<string, string>): Record<string, 
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(headers)) {
         const lower = k.toLowerCase();
-        if (lower === "cookie" || lower === "authorization" || lower === "proxy-authorization" || lower === "x-goog-visitor-id") {
+        if (lower === "cookie" || lower === "authorization" || lower === "proxy-authorization" || lower === "x-goog-visitor-id" || lower === "host") {
             continue;
         }
         out[k] = v;
@@ -75,9 +78,41 @@ function stripSensitiveHeaders(headers: Record<string, string>): Record<string, 
     return out;
 }
 
-function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, redirectsLeft = MAX_REDIRECTS): Promise<HttpResponse> {
+function stripBodyHeaders(headers: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(headers)) {
+        const lower = k.toLowerCase();
+        if (lower === "content-length" || lower === "content-type" || lower === "transfer-encoding") {
+            continue;
+        }
+        out[k] = v;
+    }
+    return out;
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal?.reason ?? new Error("aborted"));
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
+    });
+}
+
+function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, redirectsLeft = MAX_REDIRECTS, deadline?: number): Promise<HttpResponse> {
     return new Promise((resolve, reject) => {
         if (opts.signal?.aborted) return reject(opts.signal.reason ?? new Error("aborted"));
+        const effectiveDeadline = deadline ?? (opts.timeoutMs ? Date.now() + opts.timeoutMs : undefined);
+        const remainingTimeout = effectiveDeadline !== undefined ? effectiveDeadline - Date.now() : undefined;
+        if (remainingTimeout !== undefined && remainingTimeout <= 0) {
+            return reject(new Error(`request timed out after ${opts.timeoutMs ?? 0}ms`));
+        }
         const parsed = new URL(urlStr);
         if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
             return reject(new ClipError(`unsupported redirect protocol ${parsed.protocol}`, 502, "bad_protocol"));
@@ -92,12 +127,15 @@ function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, r
 
         let settled = false;
         let headersTimer: ReturnType<typeof setTimeout> | undefined;
+        const clearTimers = () => {
+            if (timer) clearTimeout(timer);
+            if (headersTimer) { clearTimeout(headersTimer); headersTimer = undefined; }
+            opts.signal?.removeEventListener("abort", onAbort);
+        };
         const done = (err: unknown, res?: HttpResponse) => {
             if (settled) return;
             settled = true;
-            if (timer) clearTimeout(timer);
-            if (headersTimer) clearTimeout(headersTimer);
-            opts.signal?.removeEventListener("abort", onAbort);
+            clearTimers();
             if (err) reject(err);
             else resolve(res!);
         };
@@ -109,14 +147,34 @@ function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, r
                 if (headersTimer) { clearTimeout(headersTimer); headersTimer = undefined; }
                 const status = res.statusCode ?? 0;
                 const loc = res.headers.location;
-                if (status >= 300 && status < 400 && loc && redirectsLeft > 0) {
+                const isRedirect = status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+                if (isRedirect && loc && redirectsLeft > 0) {
                     res.resume();
-                    const nextParsed = new URL(loc, parsed);
-                    const nextOpts =
-                        nextParsed.origin !== parsed.origin && opts.headers
-                            ? { ...opts, headers: stripSensitiveHeaders(opts.headers) }
-                            : opts;
-                    singleRequest(nextParsed.toString(), nextOpts, useIpv4, redirectsLeft - 1).then((r) => done(null, r), (e) => done(e));
+                    let nextParsed: URL;
+                    try {
+                        nextParsed = new URL(loc, parsed);
+                    } catch {
+                        done(new ClipError(`invalid redirect location "${loc}"`, 502, "bad_redirect"));
+                        return;
+                    }
+                    const method = (opts.method ?? "GET").toUpperCase();
+                    const dropBody = status === 303
+                        ? method !== "GET" && method !== "HEAD"
+                        : (status === 301 || status === 302) && method === "POST";
+                    let nextHeaders = opts.headers;
+                    if (nextHeaders && nextParsed.origin !== parsed.origin) {
+                        nextHeaders = stripSensitiveHeaders(nextHeaders);
+                    }
+                    if (nextHeaders && dropBody) {
+                        nextHeaders = stripBodyHeaders(nextHeaders);
+                    }
+                    const nextOpts: RequestOptions = {
+                        ...opts,
+                        ...(nextHeaders ? { headers: nextHeaders } : {}),
+                        ...(dropBody ? { method: "GET", body: undefined } : {}),
+                    };
+                    clearTimers();
+                    singleRequest(nextParsed.toString(), nextOpts, useIpv4, redirectsLeft - 1, effectiveDeadline).then((r) => done(null, r), (e) => done(e));
                     return;
                 }
                 const cl = Number(res.headers["content-length"] ?? 0);
@@ -137,17 +195,27 @@ function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, r
                     chunks.push(chunk);
                 });
                 res.on("end", () => {
+                    if (!res.complete) {
+                        done(new ClipError("upstream response truncated", 502, "truncated_response"));
+                        return;
+                    }
                     try {
                         let body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
                         if (opts.decompress) {
                             const enc = String(res.headers["content-encoding"] ?? "").toLowerCase();
-                            if (enc === "br") body = brotliDecompressSync(body);
-                            else if (enc === "gzip") body = gunzipSync(body);
-                            else if (enc === "deflate") body = inflateSync(body);
+                            const zopts = opts.maxBytes ? { maxOutputLength: opts.maxBytes } : undefined;
+                            if (enc === "br") body = brotliDecompressSync(body, zopts);
+                            else if (enc === "gzip") body = gunzipSync(body, zopts);
+                            else if (enc === "deflate") body = inflateSync(body, zopts);
                         }
                         done(null, { status, headers: res.headers, body });
                     } catch (err) {
                         done(err);
+                    }
+                });
+                res.on("close", () => {
+                    if (!settled && !res.complete) {
+                        done(new ClipError("upstream response truncated", 502, "truncated_response"));
                     }
                 });
                 res.on("error", (err) => done(err));
@@ -160,11 +228,11 @@ function singleRequest(urlStr: string, opts: RequestOptions, useIpv4: boolean, r
         };
         opts.signal?.addEventListener("abort", onAbort, { once: true });
 
-        const timer = opts.timeoutMs
+        const timer = remainingTimeout !== undefined
             ? setTimeout(() => {
                 req.destroy();
-                done(new Error(`request timed out after ${opts.timeoutMs}ms`));
-            }, opts.timeoutMs)
+                done(new Error(`request timed out after ${opts.timeoutMs ?? remainingTimeout}ms`));
+            }, remainingTimeout)
             : undefined;
         timer?.unref?.();
 
@@ -203,7 +271,12 @@ export async function httpRequest(urlStr: string, opts: RequestOptions = {}): Pr
             if (attempt >= maxRetries || !isRetryableError(err) || opts.signal?.aborted) break;
             attempt++;
             const delay = 120 * attempt + Math.floor(Math.random() * 80);
-            await new Promise<void>((r) => setTimeout(r, delay));
+            try {
+                await sleepAbortable(delay, opts.signal);
+            } catch (abortErr) {
+                lastError = abortErr;
+                break;
+            }
         }
     }
     throw lastError ?? new ClipError("upstream request failed", 502, "upstream_failed");
@@ -223,6 +296,31 @@ function appendRangeQuery(urlStr: string, start: number, end: number): string {
     return `${urlStr}${sep}range=${start}-${end}`;
 }
 
+function rangeLength(start: number, end: number): number {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || !Number.isSafeInteger(end - start + 1)) {
+        throw new ClipError("invalid byte range", 400, "invalid_range");
+    }
+    return end - start + 1;
+}
+
+function checkedRange(res: HttpResponse, start: number, end: number): Buffer {
+    const cr = String(res.headers["content-range"] ?? "");
+    const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(cr);
+    if (!match) {
+        throw new ClipError(`missing or invalid Content-Range "${cr}"`, 502, "bad_content_range");
+    }
+    const rStart = Number(match[1]);
+    const rEnd = Number(match[2]);
+    const total = match[3] === "*" ? undefined : Number(match[3]);
+    const spanLen = rEnd - rStart + 1;
+    const validEnd = rEnd === end || (total !== undefined && rEnd === total - 1 && rEnd <= end);
+    if ((total !== undefined && (!Number.isSafeInteger(total) || total <= rEnd)) ||
+        rStart !== start || rEnd < rStart || !validEnd || res.body.byteLength !== spanLen) {
+        throw new ClipError(`unexpected Content-Range "${cr}" (body ${res.body.byteLength}B) for bytes ${start}-${end}`, 502, "bad_content_range");
+    }
+    return res.body;
+}
+
 /**
  * Fetch an exact inclusive byte range [start..end] with upstream validation.
  * On googlevideo.com uses &range=start-end (measured fastest unthrottled path) with strict length
@@ -235,7 +333,7 @@ export async function fetchByteRange(
     headers: Record<string, string>,
     signal?: AbortSignal,
 ): Promise<Buffer> {
-    const expectedLen = end - start + 1;
+    const expectedLen = rangeLength(start, end);
     // Allow small slack only when end could exceed EOF on speculative head probes; reject giant 200 full files.
     const maxBytes = expectedLen + 1024;
 
@@ -243,11 +341,8 @@ export async function fetchByteRange(
         try {
             const rangedUrl = appendRangeQuery(urlStr, start, end);
             const res = await httpRequest(rangedUrl, { headers, timeoutMs: 15_000, headersTimeoutMs: 4_000, maxBytes, signal });
-            if (res.status === 200 || res.status === 206) {
-                if (res.body.byteLength > 0 && res.body.byteLength <= expectedLen) {
-                    return res.body;
-                }
-            }
+            if (res.status === 206) return checkedRange(res, start, end);
+            if (res.status === 200 && res.body.byteLength === expectedLen) return res.body;
             if (res.status === 403 || res.status === 410) {
                 throw new ClipError(`media request failed ${res.status}`, res.status, "media_forbidden");
             }
@@ -265,23 +360,8 @@ export async function fetchByteRange(
         maxBytes,
         signal,
     });
-    if (res.status === 206) {
-        const cr = String(res.headers["content-range"] ?? "");
-        const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(cr);
-        if (!match) {
-            throw new ClipError(`missing or invalid Content-Range "${cr}"`, 502, "bad_content_range");
-        }
-        const rStart = Number(match[1]);
-        const rEnd = Number(match[2]);
-        const total = match[3] === "*" ? undefined : Number(match[3]);
-        const spanLen = rEnd - rStart + 1;
-        const validEnd = rEnd === end || (total !== undefined && rEnd === total - 1 && rEnd <= end);
-        if (rStart !== start || rEnd < rStart || !validEnd || res.body.byteLength !== spanLen) {
-            throw new ClipError(`unexpected Content-Range "${cr}" (body ${res.body.byteLength}B) for bytes ${start}-${end}`, 502, "bad_content_range");
-        }
-        return res.body;
-    }
-    if (res.status === 200 && start === 0 && res.body.byteLength <= expectedLen) {
+    if (res.status === 206) return checkedRange(res, start, end);
+    if (res.status === 200 && start === 0 && res.body.byteLength > 0 && res.body.byteLength <= expectedLen) {
         return res.body;
     }
     throw new ClipError(`media request failed ${res.status}`, res.status === 403 || res.status === 410 ? res.status : 502, "media_http");
@@ -299,8 +379,9 @@ export type SpanTask = {
  * bounded-concurrency worker pool with adaptive chunking (<= 4 MiB) and fail-fast cancellation.
  */
 export async function fetchSpansParallel(spans: SpanTask[], signal?: AbortSignal): Promise<Buffer[]> {
+    signal?.throwIfAborted();
     if (spans.length === 0) return [];
-    const totalBytes = spans.reduce((sum, s) => sum + (s.end - s.start + 1), 0);
+    const totalBytes = spans.reduce((sum, s) => sum + rangeLength(s.start, s.end), 0);
     const chunkSize = chooseChunkSize(totalBytes);
 
     type Piece = { spanIndex: number; pieceIndex: number; url: string; start: number; end: number; headers: Record<string, string> };
@@ -336,6 +417,10 @@ export async function fetchSpansParallel(spans: SpanTask[], signal?: AbortSignal
             if (idx >= pieces.length) return;
             const piece = pieces[idx];
             const buf = await fetchByteRange(piece.url, piece.start, piece.end, piece.headers, localAbort.signal);
+            // EOF is valid on a track probe, but indexed segments must be complete.
+            if (buf.byteLength !== piece.end - piece.start + 1) {
+                throw new ClipError("incomplete media segment", 502, "bad_content_range");
+            }
             spanBuffers[piece.spanIndex][piece.pieceIndex] = buf;
         }
     };
@@ -349,5 +434,6 @@ export async function fetchSpansParallel(spans: SpanTask[], signal?: AbortSignal
         signal?.removeEventListener("abort", onParentAbort);
     }
 
+    signal?.throwIfAborted();
     return spanBuffers.map((parts) => (parts.length === 1 ? parts[0] : Buffer.concat(parts)));
 }

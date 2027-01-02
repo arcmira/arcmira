@@ -65,13 +65,15 @@ export function invalidateVisitorCache(): void {
 }
 
 function writeDiskVisitor(session: VisitorSession): void {
+    const target = visitorCachePath();
+    const tmp = `${target}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
     try {
-        const target = visitorCachePath();
         mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-        const tmp = `${target}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
         writeFileSync(tmp, JSON.stringify(session) + "\n", { mode: 0o600 });
         renameSync(tmp, target);
-    } catch {}
+    } catch {
+        try { unlinkSync(tmp); } catch {}
+    }
 }
 
 /** Extract VISITOR_DATA from YouTube's 3 KB /sw.js_data response. */
@@ -141,6 +143,13 @@ export function parseUrlExpiryMs(urlStr: string | undefined): number | undefined
         if (Number.isFinite(exp) && exp > 1_000_000_000) return exp * 1000 - 60_000;
     } catch {}
     return undefined;
+}
+
+function streamsExpiry(video: StreamFormat, audio?: StreamFormat): number | undefined {
+    const videoExpiry = parseUrlExpiryMs(video.url);
+    const audioExpiry = parseUrlExpiryMs(audio?.url);
+    if (videoExpiry === undefined) return audioExpiry;
+    return audioExpiry === undefined ? videoExpiry : Math.min(videoExpiry, audioExpiry);
 }
 
 function isMp4H264(f: StreamFormat): boolean {
@@ -244,14 +253,13 @@ export function parseInnerTubePlayer(
     );
 
     const headers = { "User-Agent": userAgent };
-    const expiresAt = parseUrlExpiryMs(video.url);
     return {
         video: { ...video, http_headers: headers },
         audio: audio ? { ...audio, http_headers: headers } : undefined,
         progressive: progressive ? { ...progressive, http_headers: headers } : undefined,
         duration: Number(payload?.videoDetails?.lengthSeconds ?? 0) || undefined,
         resolver,
-        expiresAt,
+        expiresAt: streamsExpiry(video, audio),
     };
 }
 
@@ -468,7 +476,7 @@ export async function resolveYtDlp(
         audio,
         duration: Number(payload.duration) || undefined,
         resolver: "yt-dlp",
-        expiresAt: parseUrlExpiryMs(video.url),
+        expiresAt: streamsExpiry(video, audio),
     };
 }
 
